@@ -82,7 +82,7 @@ kinos_landscape <- function(site_name, snowman_dir, out_dir = NULL, aoi = NULL,
     detected = list(),            # values detected per landscape (season regime, ...)
     steps = list(),               # finished steps and when
     created = Sys.time(),
-    kinos_version = as.character(utils::packageVersion("kinos"))
+    kinos_version = tryCatch(as.character(utils::packageVersion("kinos")), error = function(e) NA_character_)
   ), class = "kinos_landscape")
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   save_landscape(ls)
