@@ -17,7 +17,7 @@ classify_landsat(image_df, "kilpis", snow_dir)
 calc_snow_variables(image_df, "kilpis", snow_dir)
 
 # 2. kinos: one call, or step by step
-ls <- kinos_landscape("kilpis", snowman_dir = snow_dir, out_dir = kinos_dir)
+ls <- kinos_landscape("kilpis", snowman_dir = snow_dir)   # outputs in <snow_dir>/kilpis/kinos/
 run_kinos(ls)                       # all steps below; finished steps are skipped
 
 # step by step
@@ -38,7 +38,8 @@ in RStudio (no Slurm or config files needed).
 
 ## 2. Core objects
 
-**Landscape** (`kinos_landscape()`): a small object pointing to one landscape folder. It stores
+**Landscape** (`kinos_landscape()`): a small object pointing to one landscape folder (by default
+`<snowman_dir>/<site>/kinos/`, so all data of an area are in one folder; `out_dir` for elsewhere). It stores
 the site name, the snowman folder, the output folder, the AOI (taken from the snowman outputs if not
 given) and the settings. It is saved as `kinos.rds` in the output folder, so a landscape can be
 reopened later with `kinos_landscape(out_dir = ...)`. Every step function takes it as its first

@@ -42,9 +42,8 @@ neighbouring landscapes share them and nothing is downloaded twice.
 ```r
 library(kinos)
 
-# a landscape: the snowman outputs of one site and a kinos output folder
-ls <- kinos_landscape("kilpisjarvi", snowman_dir = "/scratch/snow/landsat",
-                      out_dir = "/scratch/snow/kinos")
+# a landscape: the snowman outputs of one site; kinos writes into its subfolder kinos/
+ls <- kinos_landscape("kilpisjarvi", snowman_dir = "/scratch/snow/landsat")
 
 # daily weather of the landscape's ERA5-Land cells (T degC, P mm/day, SW W/m2)
 ls <- get_weather(ls)

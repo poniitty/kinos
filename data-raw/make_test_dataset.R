@@ -52,8 +52,8 @@ crop_write <- function(f_in, f_out, e, datatype = NULL) {
 `%||%` <- function(a, b) if (is.null(a) || all(is.na(a))) b else a
 
 # ---- main ---------------------------------------------------------------------------------------
-# sites: data.frame with columns site, snowman_dir, and optionally kinos_dir (kinos out_dir: its
-#   weather is copied), snowpix_dir, ruska_geometry (NA where missing)
+# sites: data.frame with columns site, snowman_dir, and optionally kinos_dir (kinos out_dir, if not
+#   the default <snowman site>/kinos/; its weather is copied), snowpix_dir, ruska_geometry (NA where missing)
 # era_dir / era_vars: optional daily ERA5 raster archive (NULL = skip)
 make_test_dataset <- function(sites, out_dir, crop_km = 8, raw_images = TRUE, cores = 8,
                               era_dir = NULL, era_vars = NULL, era_buffer_deg = 0.3) {
@@ -95,10 +95,12 @@ for (i in seq_len(nrow(sites))) {
   }
 
   # kinos weather of the landscape
-  if (!is.na(sites$kinos_dir[i]) && dir.exists(file.path(sites$kinos_dir[i], site, "weather"))) {
+  kd <- c(file.path(sd_in, "kinos"), if (!is.na(sites$kinos_dir[i])) file.path(sites$kinos_dir[i], site))
+  kd <- kd[dir.exists(file.path(kd, "weather"))][1]
+  if (!is.na(kd)) {
     wo <- file.path(out_dir, "kinos", site); dir.create(wo, recursive = TRUE, showWarnings = FALSE)
-    file.copy(file.path(sites$kinos_dir[i], site, "weather"), wo, recursive = TRUE)
-    file.copy(file.path(sites$kinos_dir[i], site, "kinos.rds"), wo)
+    file.copy(file.path(kd, "weather"), wo, recursive = TRUE)
+    file.copy(file.path(kd, "kinos.rds"), wo)
     message("kinos weather copied")
   }
 

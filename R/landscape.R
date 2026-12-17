@@ -2,13 +2,16 @@
 #'
 #' A landscape links the snowman outputs of one site to a kinos output folder. The snowman workflow
 #' must have been run for the site (download, predictors, classification and snow variables). All
-#' kinos steps take the landscape as their first argument and write their results into its folder
-#' (`<out_dir>/<site_name>/`). The landscape is saved there as `kinos.rds`; calling
-#' `kinos_landscape()` again with the same `site_name` and `out_dir` opens it.
+#' kinos steps take the landscape as their first argument and write their results into its folder.
+#' By default that is the subfolder `kinos/` of the snowman site folder, so everything of one area is
+#' in one place (`<snowman_dir>/<site_name>/kinos/`); with `out_dir`, it is `<out_dir>/<site_name>/`.
+#' The landscape is saved there as `kinos.rds`; calling `kinos_landscape()` again with the same
+#' arguments opens it.
 #'
 #' @param site_name Name of the site, as in snowman (the folder `<snowman_dir>/<site_name>/`).
 #' @param snowman_dir The snowman base directory (`base_landsat_dir` or `base_sentinel2_dir`).
-#' @param out_dir Base directory of the kinos outputs. Each landscape gets its own folder in it.
+#' @param out_dir Optional base directory of the kinos outputs, if they should not be in the snowman
+#'   site folder. Each landscape gets its own folder in it.
 #' @param aoi Optional area of the landscape (sf, SpatVector or a vector file). Default: the extent of
 #'   the snow variables raster.
 #' @param snow_vars Optional path of the snow variables raster written from
@@ -19,14 +22,17 @@
 #' @return An object of class `kinos_landscape`.
 #' @examples
 #' \dontrun{
-#' ls <- kinos_landscape("kilpisjarvi", snowman_dir = "/scratch/snow/landsat",
-#'                       out_dir = "/scratch/snow/kinos")
+#' ls <- kinos_landscape("kilpisjarvi", snowman_dir = "/scratch/snow/landsat")
+#' # outputs in /scratch/snow/landsat/kilpisjarvi/kinos/
 #' ls
 #' }
 #' @export
-kinos_landscape <- function(site_name, snowman_dir, out_dir, aoi = NULL, snow_vars = NULL,
+kinos_landscape <- function(site_name, snowman_dir, out_dir = NULL, aoi = NULL, snow_vars = NULL,
                             settings = kinos_settings()) {
-  dir <- file.path(out_dir, site_name)
+  if (missing(snowman_dir) && is.null(out_dir)) stop("Give snowman_dir (or out_dir of an existing landscape)")
+  same <- !is.null(out_dir) && !missing(snowman_dir) &&
+    normalizePath(out_dir, mustWork = FALSE) == normalizePath(snowman_dir, mustWork = FALSE)
+  dir <- if (is.null(out_dir) || same) file.path(snowman_dir, site_name, "kinos") else file.path(out_dir, site_name)
   rds <- file.path(dir, "kinos.rds")
   if (file.exists(rds)) {
     ls <- readRDS(rds)

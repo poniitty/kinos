@@ -7,7 +7,7 @@
 kinos_landscape(
   site_name,
   snowman_dir,
-  out_dir,
+  out_dir = NULL,
   aoi = NULL,
   snow_vars = NULL,
   settings = kinos_settings()
@@ -18,7 +18,8 @@ kinos_landscape(
 
 \item{snowman_dir}{The snowman base directory (\code{base_landsat_dir} or \code{base_sentinel2_dir}).}
 
-\item{out_dir}{Base directory of the kinos outputs. Each landscape gets its own folder in it.}
+\item{out_dir}{Optional base directory of the kinos outputs, if they should not be in the snowman
+site folder. Each landscape gets its own folder in it.}
 
 \item{aoi}{Optional area of the landscape (sf, SpatVector or a vector file). Default: the extent of
 the snow variables raster.}
@@ -36,14 +37,16 @@ An object of class \code{kinos_landscape}.
 \description{
 A landscape links the snowman outputs of one site to a kinos output folder. The snowman workflow
 must have been run for the site (download, predictors, classification and snow variables). All
-kinos steps take the landscape as their first argument and write their results into its folder
-(\verb{<out_dir>/<site_name>/}). The landscape is saved there as \code{kinos.rds}; calling
-\code{kinos_landscape()} again with the same \code{site_name} and \code{out_dir} opens it.
+kinos steps take the landscape as their first argument and write their results into its folder.
+By default that is the subfolder \verb{kinos/} of the snowman site folder, so everything of one area is
+in one place (\verb{<snowman_dir>/<site_name>/kinos/}); with \code{out_dir}, it is \verb{<out_dir>/<site_name>/}.
+The landscape is saved there as \code{kinos.rds}; calling \code{kinos_landscape()} again with the same
+arguments opens it.
 }
 \examples{
 \dontrun{
-ls <- kinos_landscape("kilpisjarvi", snowman_dir = "/scratch/snow/landsat",
-                      out_dir = "/scratch/snow/kinos")
+ls <- kinos_landscape("kilpisjarvi", snowman_dir = "/scratch/snow/landsat")
+# outputs in /scratch/snow/landsat/kilpisjarvi/kinos/
 ls
 }
 }

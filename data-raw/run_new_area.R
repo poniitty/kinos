@@ -21,9 +21,8 @@ library(dplyr)
 polys <- st_read("/projappl/project_2003061/project_2003061/repos/global_snow_trends/aoi/study_areas_polygons_600.gpkg")
 
 site        <- "kilpisjarvi"                                    # site name (snowman and kinos)
-snowman_dir <- "/scratch/project_2018604/kinos/snowman"          # snowman's base directory for Landsat
-kinos_dir   <- "/scratch/project_2018604/kinos/kinos"            # kinos outputs (one folder per landscape)
-test_dir    <- "/scratch/project_2018604/kinos/testdata"         # the test dataset to share
+base_dir    <- "/scratch/project_2018604/kinos"    # one folder per area: <base_dir>/<site>/ (snowman), .../<site>/kinos/ (kinos)
+test_dir    <- "/scratch/project_2018604/kinos_testdata"   # the test dataset to share
 workers     <- future::availableCores()
 memmax      <- 3
 n_clusters  <- future::availableCores()
@@ -37,14 +36,14 @@ stopifnot(nrow(aoi) == 1)
 image_df <- extract_landsat(aoi = aoi, site_name = site, aoi_size = 5,
                             start_date = "1984-01-01", end_date = "2026-12-31", months = 1:12,
                             sats = c("LT04", "LT05", "LE07", "LC08", "LC09"), minclouds = 90,
-                            base_landsat_dir = snowman_dir, workers = workers, process_workers = n_clusters)
-image_df <- search_image_df(site_name = site, base_landsat_dir = snowman_dir)
-calc_predictors(image_df, site_name = site, base_landsat_dir = snowman_dir)
-classify_landsat(image_df, site_name = site, base_landsat_dir = snowman_dir, workers = workers - 1)
+                            base_landsat_dir = base_dir, workers = workers, process_workers = n_clusters)
+image_df <- search_image_df(site_name = site, base_landsat_dir = base_dir)
+calc_predictors(image_df, site_name = site, base_landsat_dir = base_dir)
+classify_landsat(image_df, site_name = site, base_landsat_dir = base_dir, workers = workers - 1)
 
 # ---- 1. Multi-year snow variables (kinos needs scd, elevation and esalc from them) ------------------
-snow_vars <- calc_snow_variables(image_df, site_name = site, base_landsat_dir = snowman_dir, workers = workers)
-writeRaster(snow_vars, file.path(snowman_dir, site, "snow_vars.tif"), overwrite = TRUE, datatype = "FLT4S")
+snow_vars <- calc_snow_variables(image_df, site_name = site, base_landsat_dir = base_dir, workers = workers)
+writeRaster(snow_vars, file.path(base_dir, site, "snow_vars.tif"), overwrite = TRUE, datatype = "FLT4S")
 plot(snow_vars[[c("scd", "melt", "ns", "scd_se")]])
 
 table(image_df$tier)                     # how many Tier 1 and Tier 2 scenes
@@ -52,7 +51,7 @@ table(format(as.Date(image_df$date), "%m"), image_df$tier)
 
 # ---- 2. kinos landscape and weather -----------------------------------------------------------------
 cds_check_key()                          # stops with instructions if the CDS key is missing
-ls <- kinos_landscape(site, snowman_dir = snowman_dir, out_dir = kinos_dir, aoi = aoi,
+ls <- kinos_landscape(site, snowman_dir = base_dir, aoi = aoi,
                       settings = kinos_settings())    # e.g. kinos_settings(n_random = 2000)
 ls
 
@@ -78,8 +77,7 @@ par(mfrow = c(1, 1))
 # Cropped to an 8 x 8 km window where snow-cover duration varies most. Add rows for more landscapes,
 # and optionally an earlier snowpix run (snowpix_dir) and ruska's geometry.csv (ruska_geometry).
 source("https://raw.githubusercontent.com/poniitty/kinos/main/data-raw/make_test_dataset.R")
-sites <- data.frame(site = site, snowman_dir = snowman_dir, kinos_dir = kinos_dir,
-                    snowpix_dir = NA, ruska_geometry = NA)
+sites <- data.frame(site = site, snowman_dir = base_dir, snowpix_dir = NA, ruska_geometry = NA)
 make_test_dataset(sites, out_dir = test_dir, crop_km = 8, raw_images = TRUE, cores = n_clusters)
 # Then fill in known_bad in test_dir/labels/<site>_scenes.csv for scenes you know are misplaced (and
 # FALSE for Tier 2 scenes you know are fine), and re-pack: tar -czf testdata.tar.gz testdata

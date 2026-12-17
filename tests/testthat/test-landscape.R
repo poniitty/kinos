@@ -14,6 +14,15 @@ test_that("a landscape is created from snowman outputs and reopened", {
   expect_error(kinos_landscape("other", base, out), "No snowman site folder")
 })
 
+test_that("by default the outputs go into the snowman site folder", {
+  base <- fake_snowman()
+  ls <- kinos_landscape("testsite", base)
+  expect_true(file.exists(file.path(base, "testsite", "kinos", "kinos.rds")))
+  ls2 <- kinos_landscape("testsite", base, out_dir = base)          # the same folder
+  expect_equal(ls2$dir, ls$dir)
+  expect_equal(load_landscape(file.path(base, "testsite", "kinos"))$site_name, "testsite")
+})
+
 test_that("missing snowman outputs give clear errors", {
   base <- fake_snowman()
   unlink(file.path(base, "testsite", "snow_vars.tif"))
