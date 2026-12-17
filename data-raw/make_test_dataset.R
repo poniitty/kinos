@@ -13,32 +13,12 @@
 #   weather/<site>_era5_daily.csv.gz  daily ERA5 of the cells around the landscape from the raster archive
 #   labels/<site>_scenes.csv       one row per scene, with a column known_bad to fill in by hand
 # The window is placed where the multi-year snow-cover duration varies most (snow patches), so that
-# geolocation errors show. Run in an RStudio session on Roihu; set the paths below.
+# geolocation errors show. Use on Roihu:
+#   source("https://raw.githubusercontent.com/poniitty/kinos/main/data-raw/make_test_dataset.R")
+#   make_test_dataset(sites, out_dir = "/scratch/.../kinos_testdata")
+# where sites is a data.frame as in the example at the end of this file.
 # ==========================================================================
 library(terra)
-
-# ---- settings -----------------------------------------------------------------------------------
-sites <- data.frame(
-  site        = c("kilpisjarvi", "svalbard"),                    # snowman site folder names
-  snowman_dir = c("/scratch/project_XXXX/snowman/landsat",        # snowman base directory of each site
-                  "/scratch/project_XXXX/snowman/landsat"),
-  snowpix_dir = c(NA, NA),       # optional: folder of an earlier snowpix run of the site (e.g. .../landscape_123)
-  ruska_geometry = c(NA, NA)     # optional: ruska's geometry.csv for the same site
-)
-out_dir   <- "/scratch/project_XXXX/kinos_testdata"
-crop_km   <- 8          # window size (km); NULL = the whole landscape
-raw_images <- TRUE      # copy the raw images (the largest part; FALSE = classifications only)
-cores     <- 8
-
-# optional: daily ERA5 rasters (one GeoTIFF per variable and year, a layer per day); NULL = skip
-era_dir  <- "/scratch/project_2007415/microclim_topo/CLIMATE/ERA5_daily/"
-era_vars <- list(       # stored value * scale + offset = T degC, P mm/day, SW W/m2
-  T  = list(pattern = "2m_temperature", scale = 0.1, offset = -273.15),
-  P  = list(pattern = "total_precipitation", scale = 0.01, offset = 0),
-  SW = list(pattern = "surface_net_solar_radiation", scale = 360 / 86400, offset = 0),
-  SWdown = list(pattern = "surface_solar_radiation_downwards", scale = 360 / 86400, offset = 0)  # if in the archive
-)
-era_buffer_deg <- 0.3   # cells within this distance (degrees) of the window
 
 # ---- helpers ------------------------------------------------------------------------------------
 # window of crop_km where the snow-cover duration varies most (standard deviation in the window)
@@ -71,7 +51,13 @@ crop_write <- function(f_in, f_out, e, datatype = NULL) {
 }
 `%||%` <- function(a, b) if (is.null(a) || all(is.na(a))) b else a
 
-# ---- per site -----------------------------------------------------------------------------------
+# ---- main ---------------------------------------------------------------------------------------
+# sites: data.frame with columns site, snowman_dir, and optionally kinos_dir (kinos out_dir: its
+#   weather is copied), snowpix_dir, ruska_geometry (NA where missing)
+# era_dir / era_vars: optional daily ERA5 raster archive (NULL = skip)
+make_test_dataset <- function(sites, out_dir, crop_km = 8, raw_images = TRUE, cores = 8,
+                              era_dir = NULL, era_vars = NULL, era_buffer_deg = 0.3) {
+for (cl in c("kinos_dir", "snowpix_dir", "ruska_geometry")) if (!cl %in% names(sites)) sites[[cl]] <- NA
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 for (i in seq_len(nrow(sites))) {
   site <- sites$site[i]
@@ -108,6 +94,14 @@ for (i in seq_len(nrow(sites))) {
     if (length(bad)) message("  ", length(bad), " failed, e.g. ", bad[1])
   }
 
+  # kinos weather of the landscape
+  if (!is.na(sites$kinos_dir[i]) && dir.exists(file.path(sites$kinos_dir[i], site, "weather"))) {
+    wo <- file.path(out_dir, "kinos", site); dir.create(wo, recursive = TRUE, showWarnings = FALSE)
+    file.copy(file.path(sites$kinos_dir[i], site, "weather"), wo, recursive = TRUE)
+    file.copy(file.path(sites$kinos_dir[i], site, "kinos.rds"), wo)
+    message("kinos weather copied")
+  }
+
   # earlier snowpix run: the small tables and objects (not the maps)
   if (!is.na(sites$snowpix_dir[i]) && dir.exists(sites$snowpix_dir[i])) {
     po <- file.path(out_dir, "snowpix", site); dir.create(po, recursive = TRUE, showWarnings = FALSE)
@@ -138,7 +132,7 @@ for (i in seq_len(nrow(sites))) {
   }
 
   # daily ERA5 of the cells around the window
-  if (!is.null(era_dir) && dir.exists(era_dir)) {
+  if (!is.null(era_dir) && !is.null(era_vars) && dir.exists(era_dir)) {
     ll <- project(as.polygons(e, crs = crs(sv)), "EPSG:4326")
     b <- ext(ll) + era_buffer_deg
     out <- NULL
@@ -177,3 +171,33 @@ old <- setwd(dirname(out_dir))
 utils::tar(tb, basename(out_dir), compression = "gzip")
 setwd(old)
 message("Archive: ", tb, " (", round(file.size(tb) / 1e6), " MB)")
+invisible(tb)
+}
+
+# ---- example --------------------------------------------------------------------------------------
+if (FALSE) {
+# settings -----------------------------------------------------------------------------------
+sites <- data.frame(
+  site        = c("kilpisjarvi", "svalbard"),                    # snowman site folder names
+  snowman_dir = c("/scratch/project_XXXX/snowman/landsat",        # snowman base directory of each site
+                  "/scratch/project_XXXX/snowman/landsat"),
+  snowpix_dir = c(NA, NA),       # optional: folder of an earlier snowpix run of the site (e.g. .../landscape_123)
+  ruska_geometry = c(NA, NA)     # optional: ruska's geometry.csv for the same site
+)
+out_dir   <- "/scratch/project_XXXX/kinos_testdata"
+crop_km   <- 8          # window size (km); NULL = the whole landscape
+raw_images <- TRUE      # copy the raw images (the largest part; FALSE = classifications only)
+cores     <- 8
+
+# optional: daily ERA5 rasters (one GeoTIFF per variable and year, a layer per day); NULL = skip
+era_dir  <- "/scratch/project_2007415/microclim_topo/CLIMATE/ERA5_daily/"
+era_vars <- list(       # stored value * scale + offset = T degC, P mm/day, SW W/m2
+  T  = list(pattern = "2m_temperature", scale = 0.1, offset = -273.15),
+  P  = list(pattern = "total_precipitation", scale = 0.01, offset = 0),
+  SW = list(pattern = "surface_net_solar_radiation", scale = 360 / 86400, offset = 0),
+  SWdown = list(pattern = "surface_solar_radiation_downwards", scale = 360 / 86400, offset = 0)  # if in the archive
+)
+era_buffer_deg <- 0.3   # cells within this distance (degrees) of the window
+make_test_dataset(sites, out_dir, crop_km = crop_km, raw_images = raw_images, cores = cores,
+                  era_dir = era_dir, era_vars = era_vars)
+}
