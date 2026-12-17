@@ -43,11 +43,39 @@ pick_window <- function(sv, crop_km) {
 }
 
 crop_write <- function(f_in, f_out, e, datatype = NULL) {
-  r <- rast(f_in)
-  rc <- crop(r, e, snap = "near")
-  dt <- datatype %||% datatype(r)[1]
-  writeRaster(rc, f_out, overwrite = TRUE, datatype = dt, gdal = c("COMPRESS=DEFLATE", "PREDICTOR=2"))
+  if (file.exists(f_out)) return(f_out)                    # done in an earlier run
+  r <- terra::rast(f_in)
+  rc <- terra::crop(r, terra::ext(e), snap = "near")
+  dt <- if (is.null(datatype)) terra::datatype(r)[1] else datatype
+  tmp <- sub("\\.tif$", ".part.tif", f_out)               # a stopped run leaves no half-written file
+  terra::writeRaster(rc, tmp, overwrite = TRUE, datatype = dt, gdal = c("COMPRESS=DEFLATE", "PREDICTOR=2"))
+  file.rename(tmp, f_out)
   f_out
+}
+
+# Apply fun to every element of xs on `cores` separate R processes (not forks: forking an RStudio
+# session that has used terra/GDAL can hang), in batches with progress messages
+par_map <- function(xs, fun, cores, label, ...) {
+  if (!length(xs)) return(list())
+  Sys.setenv(OMP_NUM_THREADS = "1", OMP_PROC_BIND = "false")   # one thread per worker, no core pinning
+  if (cores <= 1) {
+    return(lapply(seq_along(xs), function(k) {
+      if (k %% 100 == 0) message("  ", label, ": ", k, " / ", length(xs))
+      fun(xs[[k]], ...)
+    }))
+  }
+  environment(fun) <- globalenv()        # send only the function and its arguments to the workers
+  cl <- parallel::makeCluster(min(cores, length(xs)))
+  on.exit(parallel::stopCluster(cl))
+  parallel::clusterEvalQ(cl, { library(terra); terraOptions(progress = 0); NULL })
+  parallel::clusterExport(cl, c("crop_write"), envir = environment(crop_write))
+  out <- list()
+  batches <- split(seq_along(xs), ceiling(seq_along(xs) / (20 * cores)))
+  for (b in batches) {
+    out <- c(out, parallel::parLapplyLB(cl, xs[b], fun, ...))
+    message("  ", label, ": ", max(b), " / ", length(xs), "  ", format(Sys.time(), "%H:%M:%S"))
+  }
+  out
 }
 `%||%` <- function(a, b) if (is.null(a) || all(is.na(a))) b else a
 
@@ -87,9 +115,11 @@ for (i in seq_len(nrow(sites))) {
     fs <- jobs[[d]]
     message(d, ": ", length(fs), " files")
     if (!length(fs)) next
-    res <- parallel::mclapply(fs, function(f) tryCatch(
-      crop_write(f, file.path(sd_out, d, basename(f)), e, if (d == "classifications") "INT1U" else NULL),
-      error = function(err) paste("ERROR", basename(f), conditionMessage(err))), mc.cores = cores)
+    res <- par_map(fs, function(f, out_d, e, dt) tryCatch(
+      crop_write(f, file.path(out_d, basename(f)), e, dt),
+      error = function(err) paste("ERROR", basename(f), conditionMessage(err))),
+      cores = cores, label = d, out_d = file.path(sd_out, d), e = as.vector(e),
+      dt = if (d == "classifications") "INT1U" else NULL)
     bad <- grep("^ERROR", unlist(res), value = TRUE)
     if (length(bad)) message("  ", length(bad), " failed, e.g. ", bad[1])
   }
@@ -141,7 +171,9 @@ for (i in seq_len(nrow(sites))) {
     for (v in names(era_vars)) {
       fs <- list.files(era_dir, pattern = paste0("^ERA5_daily_", era_vars[[v]]$pattern, "_[0-9]{4}.*\\.tif$"), full.names = TRUE)
       if (!length(fs)) { message("ERA5 ", v, ": no files"); next }
-      x <- do.call(rbind, parallel::mclapply(fs, function(f) {
+      x <- do.call(rbind, par_map(fs, function(f, b, v, era_vars) {
+        library(terra)
+        b <- ext(b)
         r <- rast(f)
         bb <- if (xmax(r) > 180.5) { b2 <- b; if (xmin(b2) < 0) b2 <- ext(xmin(b) + 360, xmax(b) + 360, ymin(b), ymax(b)); b2 } else b
         rc <- crop(r, bb, snap = "out")
@@ -152,7 +184,7 @@ for (i in seq_len(nrow(sites))) {
                    lat = rep(round(xy[, 2], 3), times = length(dts)),
                    date = rep(as.Date(dts), each = nrow(xy)),
                    value = as.vector(vals) * era_vars[[v]]$scale + era_vars[[v]]$offset)
-      }, mc.cores = cores))
+      }, cores = cores, label = paste("ERA5", v), b = as.vector(b), v = v, era_vars = era_vars))
       names(x)[4] <- v
       out <- if (is.null(out)) x else merge(out, x, by = c("lon", "lat", "date"), all = TRUE)
       message("ERA5 ", v, ": ", length(fs), " years")
