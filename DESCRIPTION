@@ -1,0 +1,28 @@
+Package: kinos
+Title: Fine-Scale Snow Monitoring, Hindcasting and Forecasting
+Version: 0.0.0.9000
+Authors@R:
+    person("Pekka", "Niittynen", , "poniitty@gmail.com", role = c("aut", "cre"))
+Description: Reconstructs daily snow cover of a sample of 30 m pixels in a landscape from the
+    Landsat (or Sentinel-2) snow classifications of the 'snowman' package and daily weather from
+    the ERA5-Land or ERA5 reanalyses, hindcasts it to the start of the reanalysis and projects it
+    with future weather. Gives annual melt-out, snow onset and snow-day sums per pixel and year,
+    their trends, and annual maps.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.1
+Depends: R (>= 4.1)
+Imports:
+    httr2,
+    parallel,
+    sf,
+    stats,
+    terra,
+    tools,
+    utils
+Suggests:
+    testthat (>= 3.0.0)
+Config/testthat/edition: 3
+URL: https://github.com/poniitty/kinos
+BugReports: https://github.com/poniitty/kinos/issues

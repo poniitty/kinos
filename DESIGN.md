@@ -50,8 +50,9 @@ piped).
 list(sd = ...))`. Values that are detected per landscape (season regime, start of the hydrological
 year, ERA5 reference elevation) are stored in the landscape when they are first detected.
 
-**Weather table**: one format for every weather source and for projections: per weather cell and day
-`cell_id, lon, lat, cell_elev_m, land_frac, date, T, P, SW` (degC, mm/day, W/m2 downward solar).
+**Weather** (`kinos_weather`): one format for every weather source and for projections: a list of
+`cells` (one row per weather cell: `cell_id, lon, lat, elev, land, weight, dist_km`) and `daily`
+(one row per cell and day: `cell_id, date, T, P, SW`; degC, mm/day, W/m2 downward solar radiation).
 
 ## 3. Functions, mapped to the snowpix steps
 
@@ -60,7 +61,7 @@ year, ERA5 reference elevation) are stored in the landscape when they are first 
 | Setup | 00_setup.R, config.R | `kinos_landscape()`, `kinos_settings()` | `kinos.rds` |
 | Pixels | 01_pixels.R | `sample_pixels()` | `pixels.rds`, `season.csv` |
 | Observations | 02_observations.R | `prepare_observations()` | `obs.rds`, `scenes.rds` |
-| Weather | 00_era5_land_fraction.R, 03_weather.R | `get_weather()` (data), `prepare_weather()` (features) | `weather/cells.csv`, `features.rds` (temporary) |
+| Weather | 00_era5_land_fraction.R, 03_weather.R | `get_weather()` (data, done), `prepare_weather()` (features) | `weather/cells.csv`, `weather/daily.csv.gz`, `features.rds` (temporary) |
 | Daily model + hindcast | 04_daily_model.R | `fit_snow_model()` | `model/` (GBM + projection kit), `annual_model.csv` |
 | Reconstruction | 05_assimilate.R | `reconstruct_snow()` | `annual_recon.csv`, `scenes_removed.csv` |
 | Annual series | (merging in 06/07) | `read_annual()` | none (reads the two tables) |

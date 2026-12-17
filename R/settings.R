@@ -1,0 +1,143 @@
+#' Settings of a kinos run
+#'
+#' Returns the settings of all steps, grouped by step, with the defaults of the snowpix workflow.
+#' Change any of them by name: either a whole group as a list (only the elements given are
+#' changed), or a single setting by its own name when that name occurs in one group only.
+#'
+#' Groups:
+#' * `pixels`: the pixel sample (number of random pixels, strata, snowbed tail, clusters, excluded
+#'   land cover, glaciers).
+#' * `observations`: scene quality control and observation weights.
+#' * `weather`: weather source and period, selection of reanalysis cells, elevation bands, rain-snow
+#'   split, weather memories and degree-day snowpacks.
+#' * `season`: season regime and start of the hydrological year (`"auto"`: detected per landscape).
+#' * `model`: the daily LightGBM model.
+#' * `assim`: anchoring of the model curves to the observations.
+#' * `scene_qc`: removal of single uncorroborated scenes that drive a drastic anomaly year.
+#' * `metrics`, `trends`, `maps`: annual metrics, trend periods, annual maps.
+#' * `threads`, `seed`.
+#'
+#' @param ... Settings to change, e.g. `n_random = 2000`, `weather = list(source = "era5")` or
+#'   `assim = list(sd = c(landscape = 1.5, cluster = 1, pixel = 0.8))`.
+#' @return A list of class `kinos_settings`.
+#' @examples
+#' s <- kinos_settings(n_random = 2000, source = "era5")
+#' s$pixels$n_random
+#' s$weather$source
+#' @export
+kinos_settings <- function(...) {
+  s <- kinos_defaults()
+  args <- list(...)
+  if (length(args)) {
+    if (is.null(names(args)) || any(!nzchar(names(args)))) stop("Give every setting by name")
+    for (nm in names(args)) s <- set_setting(s, nm, args[[nm]])
+  }
+  class(s) <- c("kinos_settings", "list")
+  s
+}
+
+#' @export
+print.kinos_settings <- function(x, ...) {
+  cat("kinos settings\n")
+  for (g in names(x)) {
+    v <- x[[g]]
+    if (is.list(v)) cat(sprintf("  %-13s %s\n", g, paste(names(v), collapse = ", ")))
+    else cat(sprintf("  %-13s %s\n", g, paste(format(v), collapse = ", ")))
+  }
+  invisible(x)
+}
+
+# Change one setting: a group (merged), a top-level value, or a uniquely named setting in a group
+set_setting <- function(s, name, value) {
+  if (name %in% names(s)) {
+    if (is.list(s[[name]]) && is.list(value)) {
+      bad <- setdiff(names(value), names(s[[name]]))
+      if (length(bad)) stop("Unknown setting(s) in ", name, ": ", paste(bad, collapse = ", "))
+      s[[name]] <- utils::modifyList(s[[name]], value, keep.null = TRUE)
+    } else s[[name]] <- value
+    return(s)
+  }
+  grp <- names(s)[vapply(s, function(g) is.list(g) && name %in% names(g), logical(1))]
+  if (length(grp) == 0) stop("Unknown setting: ", name)
+  if (length(grp) > 1) stop("Setting '", name, "' is in several groups (", paste(grp, collapse = ", "),
+                            "); give it within its group, e.g. ", grp[1], " = list(", name, " = ...)")
+  s[[grp]][name] <- list(value)
+  s
+}
+
+kinos_defaults <- function() list(
+  pixels = list(
+    n_random = 1000,              # stratified random pixels
+    strata = list(elevation = 5, scd = 5, northness = 3),   # classes per stratification variable
+    late_tail = list(quantile = 0.95, n = 100),             # separate stratum: latest-melting 5 % (snowbeds)
+    thin_step = 3,                # random pixels only on every 3rd row and column (>= 90 m apart)
+    n_clusters = 15,              # groups of similar pixels that share year anomalies
+    cluster_xy_weight = 0.5,      # weight of location in the clustering
+    cluster_scd_weight = 2,       # extra weight of snow-cover duration (melt timing) in the clustering
+    esalc_exclude = c(1, 4, 5, 8),   # land-cover classes (snowman esalc) left out
+    esalc_buffer_px = 1,          # also cells within this many pixels of those classes (mixed pixels)
+    esalc_buffer_classes = NULL,  # classes buffered (NULL = all excluded classes)
+    glacier_polygons = NULL,      # optional glacier outlines (file or sf); else the land-cover class
+    glacier_buffer_m = 150        # also exclude this far from an outline
+  ),
+  observations = list(
+    qc_max_na = 0.9,              # scenes with more missing data are dropped
+    qc_min_cert = 0.6,            # minimum mean classification confidence of a scene
+    min_label_w = 0.2             # observations with a smaller weight ((land + water + snow) / 100) are dropped
+  ),
+  weather = list(
+    source = "era5land",          # "era5land", "era5" or "rasters"
+    years = NULL,                 # c(first, last) calendar year; NULL = from the start of the source to the last full year
+    min_land = 0.5,               # ERA5: use only cells with at least this land fraction
+    n_nearest = 2,                # if no valid cell overlaps the landscape: this many nearest valid cells
+    buffer_km = 0,                # also use cells within this distance of the landscape
+    lapse_rate = -0.0065,         # degC per m
+    band_m = 25,                  # elevation band width (m)
+    rain_snow_T = 1.0,            # degC, 50 % snow
+    rain_snow_width = 0.6,        # degC, sharpness of the rain-snow transition
+    memory_tau = list(snow = c(5, 20, 60, 180), pdd = c(5, 20, 60, 120), radpdd = 20, rain = 10),
+    bucket_ddf = c(2.5, 5),       # mm/degC/day, two simple degree-day snowpacks per band
+    bucket_m_grid = exp(seq(log(0.2), log(5), length.out = 21)),   # pixel accumulation multipliers tried
+    bucket_f_grid = c(0.5, 0.8, 1, 1.5, 2.5, 3.5, 5, 7)           # pixel melt factors tried (mm/degC/day)
+  ),
+  season = list(
+    regime = "auto",              # "auto", "seasonal" or "aseasonal"
+    hydro_start_month = "auto",   # "auto" or a month (9 = year from 1 Sep, named by the year it ends in)
+    min_snowy_share = 0.05,
+    min_melt_share = 0.5,
+    min_amplitude = 0.5,
+    aseasonal_ell = 5
+  ),
+  model = list(
+    n_folds = 6,                  # year blocks for out-of-fold prediction
+    lgb_params = list(objective = "cross_entropy", learning_rate = 0.05, num_leaves = 63,
+                      min_data_in_leaf = 100, feature_fraction = 0.8, bagging_fraction = 0.8,
+                      bagging_freq = 5, lambda_l2 = 1, verbose = -1),
+    max_rounds = 3000,
+    early_stop = 50
+  ),
+  assim = list(
+    ell_knots = c(1, 91, 122, 152, 182, 366),   # day of the hydrological year
+    ell_values = c(5, 5, 15, 15, 25, 25),       # time scale (days) of the corrections
+    sd = c(landscape = 1.5, cluster = 1.0, pixel = 0.8),
+    sd_scene = 0.5,
+    robust = list(dev_thresh = 0.4, support_ratio = 0.4, support_min_days = 10,
+                  unsupported_weight = 0.1, isolated_weight = 0.5),
+    n_iter = 25,
+    tune_pixel_sd = c(0.4, 0.8, 1.6),
+    tune_ell_scale = c(0.5, 1, 2),
+    fixed = NULL,
+    holdout_obs = 0.10,
+    holdout_scenes = 0.10,
+    n_samples = 0,
+    melt_from_day = 182,
+    melt_bound_max_shift = 20
+  ),
+  scene_qc = list(enabled = TRUE, z = 3, min_days = 5, min_scene_dev = 0.25, corroborate_days = 20,
+                  min_influence = 0.5, max_per_year = 2),
+  metrics = list(min_run_days = 10),
+  trends = list(periods = NULL),  # NULL = the full weather period and the Landsat period
+  maps = list(metrics = c("sdd", "onset", "scd"), n_rounds = 200, buffer_px = 0, crs = NULL),
+  threads = max(1L, min(8L, parallel::detectCores(), na.rm = TRUE)),
+  seed = 1L
+)
