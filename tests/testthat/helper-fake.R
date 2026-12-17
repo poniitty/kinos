@@ -10,7 +10,7 @@ fake_snowman <- function(base = tempfile("snowman_"), site = "testsite") {
   sv <- c(terra::setValues(r, runif(400, 150, 250)), terra::setValues(r, runif(400, 500, 900)),
           terra::setValues(r, sample(c(2, 3, 6), 400, TRUE)))
   names(sv) <- c("scd", "elevation", "esalc")
-  terra::writeRaster(sv, file.path(d, "snow_vars.tif"))
+  terra::writeRaster(sv, file.path(d, "snow_variables.tif"))
   cl <- rep(terra::setValues(r, 1), 6); names(cl) <- c("class", "land", "water", "snow", "cloud", "artif")
   terra::writeRaster(cl, file.path(d, "classifications", "LC08_L2SP_196013_20200701_20200708_02_T1_100000GMT.tif"))
   utils::write.csv(data.frame(file = "LC08_L2SP_196013_20200701_20200708_02_T1_100000GMT.tif", date = "2020-07-01"),

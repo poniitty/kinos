@@ -1,7 +1,8 @@
 #' Create or open a kinos landscape
 #'
 #' A landscape links the snowman outputs of one site to a kinos output folder. The snowman workflow
-#' must have been run for the site (download, predictors, classification and snow variables). All
+#' must have been run for the site (download, predictors, classification and snow variables, which
+#' `snowman::calc_snow_variables()` writes to `snow_variables.tif` in the site folder). All
 #' kinos steps take the landscape as their first argument and write their results into its folder.
 #' By default that is the subfolder `kinos/` of the snowman site folder, so everything of one area is
 #' in one place (`<snowman_dir>/<site_name>/kinos/`); with `out_dir`, it is `<out_dir>/<site_name>/`.
@@ -14,9 +15,6 @@
 #'   site folder. Each landscape gets its own folder in it.
 #' @param aoi Optional area of the landscape (sf, SpatVector or a vector file). Default: the extent of
 #'   the snow variables raster.
-#' @param snow_vars Optional path of the snow variables raster written from
-#'   `snowman::calc_snow_variables()`. Default: `snow_variables.tif` (written by
-#'   `calc_snow_variables()`) or `snow_vars.tif` in the snowman site folder.
 #' @param settings Settings from [kinos_settings()]. When an existing landscape is opened, settings
 #'   given here replace the stored ones; without this argument the stored settings are kept.
 #' @return An object of class `kinos_landscape`.
@@ -27,7 +25,7 @@
 #' ls
 #' }
 #' @export
-kinos_landscape <- function(site_name, snowman_dir, out_dir = NULL, aoi = NULL, snow_vars = NULL,
+kinos_landscape <- function(site_name, snowman_dir, out_dir = NULL, aoi = NULL,
                             settings = kinos_settings()) {
   if (missing(snowman_dir) && is.null(out_dir)) stop("Give snowman_dir (or out_dir of an existing landscape)")
   same <- !is.null(out_dir) && !missing(snowman_dir) &&
@@ -54,13 +52,10 @@ kinos_landscape <- function(site_name, snowman_dir, out_dir = NULL, aoi = NULL, 
   if (!length(tab)) stop("No scene table (lss_final.csv or s2s_final.csv) in ", file.path(site_dir, "imagery"))
   if (length(tab) > 1) stop("Both Landsat and Sentinel-2 scene tables in ", file.path(site_dir, "imagery"))
   sensor <- if (basename(tab) == "lss_final.csv") "landsat" else "sentinel2"
-  if (is.null(snow_vars)) {
-    cand <- file.path(site_dir, c("snow_variables.tif", "snow_vars.tif"))
-    snow_vars <- cand[file.exists(cand)][1]
-    if (is.na(snow_vars)) stop("No snow variables raster (snow_vars.tif or snow_variables.tif) in ", site_dir,
-                               ": write the result of snowman::calc_snow_variables() there or give snow_vars")
-  }
-  if (!file.exists(snow_vars)) stop("Snow variables raster not found: ", snow_vars)
+  # snow variables: snow_variables.tif from calc_snow_variables() (snow_vars.tif: earlier, hand-saved name)
+  cand <- file.path(site_dir, c("snow_variables.tif", "snow_vars.tif"))
+  snow_vars <- cand[file.exists(cand)][1]
+  if (is.na(snow_vars)) stop("No snow_variables.tif in ", site_dir, ": run snowman::calc_snow_variables() first")
   sv <- terra::rast(snow_vars)
   need <- c("scd", "elevation", "esalc")
   if (length(setdiff(need, names(sv))))

@@ -25,6 +25,6 @@ test_that("by default the outputs go into the snowman site folder", {
 
 test_that("missing snowman outputs give clear errors", {
   base <- fake_snowman()
-  unlink(file.path(base, "testsite", "snow_vars.tif"))
-  expect_error(kinos_landscape("testsite", base, tempfile()), "snow variables")
+  unlink(file.path(base, "testsite", "snow_variables.tif"))
+  expect_error(kinos_landscape("testsite", base, tempfile()), "snow_variables.tif")
 })

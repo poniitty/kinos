@@ -9,7 +9,6 @@ kinos_landscape(
   snowman_dir,
   out_dir = NULL,
   aoi = NULL,
-  snow_vars = NULL,
   settings = kinos_settings()
 )
 }
@@ -24,10 +23,6 @@ site folder. Each landscape gets its own folder in it.}
 \item{aoi}{Optional area of the landscape (sf, SpatVector or a vector file). Default: the extent of
 the snow variables raster.}
 
-\item{snow_vars}{Optional path of the snow variables raster written from
-\code{snowman::calc_snow_variables()}. Default: \code{snow_variables.tif} (written by
-\code{calc_snow_variables()}) or \code{snow_vars.tif} in the snowman site folder.}
-
 \item{settings}{Settings from \code{\link[=kinos_settings]{kinos_settings()}}. When an existing landscape is opened, settings
 given here replace the stored ones; without this argument the stored settings are kept.}
 }
@@ -36,7 +31,8 @@ An object of class \code{kinos_landscape}.
 }
 \description{
 A landscape links the snowman outputs of one site to a kinos output folder. The snowman workflow
-must have been run for the site (download, predictors, classification and snow variables). All
+must have been run for the site (download, predictors, classification and snow variables, which
+\code{snowman::calc_snow_variables()} writes to \code{snow_variables.tif} in the site folder). All
 kinos steps take the landscape as their first argument and write their results into its folder.
 By default that is the subfolder \verb{kinos/} of the snowman site folder, so everything of one area is
 in one place (\verb{<snowman_dir>/<site_name>/kinos/}); with \code{out_dir}, it is \verb{<out_dir>/<site_name>/}.
