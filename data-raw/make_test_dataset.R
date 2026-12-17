@@ -64,7 +64,7 @@ for (i in seq_len(nrow(sites))) {
   sd_in <- file.path(sites$snowman_dir[i], site)
   sd_out <- file.path(out_dir, "snowman", site)
   message("\n== ", site)
-  svf <- file.path(sd_in, c("snow_vars.tif", "snow_variables.tif"))
+  svf <- file.path(sd_in, c("snow_variables.tif", "snow_vars.tif"))
   svf <- svf[file.exists(svf)][1]
   if (is.na(svf)) stop("No snow_vars.tif / snow_variables.tif in ", sd_in)
   sv <- rast(svf)

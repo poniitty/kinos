@@ -15,8 +15,8 @@
 #' @param aoi Optional area of the landscape (sf, SpatVector or a vector file). Default: the extent of
 #'   the snow variables raster.
 #' @param snow_vars Optional path of the snow variables raster written from
-#'   `snowman::calc_snow_variables()`. Default: `snow_vars.tif` or `snow_variables.tif` in the snowman
-#'   site folder.
+#'   `snowman::calc_snow_variables()`. Default: `snow_variables.tif` (written by
+#'   `calc_snow_variables()`) or `snow_vars.tif` in the snowman site folder.
 #' @param settings Settings from [kinos_settings()]. When an existing landscape is opened, settings
 #'   given here replace the stored ones; without this argument the stored settings are kept.
 #' @return An object of class `kinos_landscape`.
@@ -55,7 +55,7 @@ kinos_landscape <- function(site_name, snowman_dir, out_dir = NULL, aoi = NULL, 
   if (length(tab) > 1) stop("Both Landsat and Sentinel-2 scene tables in ", file.path(site_dir, "imagery"))
   sensor <- if (basename(tab) == "lss_final.csv") "landsat" else "sentinel2"
   if (is.null(snow_vars)) {
-    cand <- file.path(site_dir, c("snow_vars.tif", "snow_variables.tif"))
+    cand <- file.path(site_dir, c("snow_variables.tif", "snow_vars.tif"))
     snow_vars <- cand[file.exists(cand)][1]
     if (is.na(snow_vars)) stop("No snow variables raster (snow_vars.tif or snow_variables.tif) in ", site_dir,
                                ": write the result of snowman::calc_snow_variables() there or give snow_vars")

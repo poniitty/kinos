@@ -25,8 +25,8 @@ site folder. Each landscape gets its own folder in it.}
 the snow variables raster.}
 
 \item{snow_vars}{Optional path of the snow variables raster written from
-\code{snowman::calc_snow_variables()}. Default: \code{snow_vars.tif} or \code{snow_variables.tif} in the snowman
-site folder.}
+\code{snowman::calc_snow_variables()}. Default: \code{snow_variables.tif} (written by
+\code{calc_snow_variables()}) or \code{snow_vars.tif} in the snowman site folder.}
 
 \item{settings}{Settings from \code{\link[=kinos_settings]{kinos_settings()}}. When an existing landscape is opened, settings
 given here replace the stored ones; without this argument the stored settings are kept.}
