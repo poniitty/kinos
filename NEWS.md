@@ -7,8 +7,9 @@
   Tier 2 TM scenes are 5-11 px off); only scenes with no clear match and a poor match with their own
   place (`r0 < min_r0`) fail. Untested scenes are kept for both tiers. The fingerprints are read only
   at the sampled lattice for the references and per scene for the shift search, so memory no longer
-  grows with the number of shifts. Adventdalen (Svalbard, half Tier 2): 32 of 1076 scenes fail
-  (304 with the old peak test); Kilpisjarvi: 88 of 1176 (153 before).
+  grows with the number of shifts. A scene fails only with a large clear area (`min_clear`): in mostly
+  cloudy scenes the few clear pixels say little. Adventdalen (Svalbard, half Tier 2): 16 of 1076
+  scenes fail (304 with the old peak test), all of them visibly another place or garbled.
 * The snowpix steps as functions: `sample_pixels()`, `prepare_observations()`, `prepare_weather()`,
   `fit_snow_model()`, `reconstruct_snow()`, `snow_trends()`, `map_snow()`, `read_annual()`, and
   `run_kinos()` for all of them (finished steps are skipped).
@@ -29,7 +30,8 @@
   clusters.
 * `reconstruct_snow()`: wider tuning grid (pixel SD 0.8-6.4, time-scale multiplier 0.25-2), tuned
   on a random subset of `tune_n_years` years, with a warning when the best setting is at the edge of
-  the grid. Parallel calls whose worker died (e.g. for lack of memory) are run again.
+  the grid. The years run on fresh R processes instead of forks: forked copies of a session that has
+  just fitted the model ran out of memory.
 * `clean_kinos()` removes intermediate files, models, observation tables, snowman imagery or
   predictors on request; nothing is deleted automatically, and the imagery only after the
   geolocation check.

@@ -12,6 +12,7 @@ check_geolocation(
   min_distinct = 0.02,
   min_distinct_far = 0.05,
   min_match = 0.6,
+  min_clear = 0.4,
   ref_days = c(ndvi = 20, ndsi = 10, nir = 15),
   min_px = 1000,
   min_ref_sd = c(ndvi = 0.05, ndsi = 0.05, nir = 0.02),
@@ -34,6 +35,8 @@ below this.}
 \item{min_distinct, min_distinct_far}{How much the near (far) match must beat the other.}
 
 \item{min_match}{Smallest correlation of a far match that registers a displaced scene.}
+
+\item{min_clear}{Smallest clear share of the sampled pixels for a scene to fail.}
 
 \item{ref_days}{Half-width (days) of the reference window per fingerprint.}
 
@@ -83,8 +86,9 @@ columns east, rows south; kinos then reads the scene's observations from the shi
 (\code{min_match}, about what Tier 1 scenes reach) and is not at the edge of the search: the whole scene
 is several pixels off (common in Tier 2 TM scenes), and the shift is registered;
 \item no clear match (a flat correlation surface): the scene fails only if it also matches its own
-place poorly (\code{r0 < min_r0}): it shows another place or is garbled. Otherwise it is kept as it is
-(smooth, snowy landscapes give flat surfaces);
+place poorly (\code{r0 < min_r0}) over a large clear area (at least \code{min_clear} of the sampled
+pixels): it shows another place or is garbled. Otherwise it is kept as it is (smooth, snowy
+landscapes give flat surfaces, and in mostly cloudy scenes the few clear pixels say little);
 \item no informative fingerprint (cloudy, little overlap, a reference that varies between years): the
 scene is kept, whatever its tier.
 References are first built from all Tier 1 scenes, then rebuilt from the Tier 1 scenes that passed.

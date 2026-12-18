@@ -47,22 +47,12 @@ reconstruct_snow <- function(ls) {
     expand.grid(pixel_sd = ac$tune_pixel_sd, ell_scale = ac$tune_ell_scale)
   ac_for <- function(k) { a <- ac; a$sd[["pixel"]] <- configs$pixel_sd[k]; a$ell_scale <- configs$ell_scale[k]; a }
   k_best <- 1L
+  cf <- function(y) lpath(ls, "curves", sprintf("curve_%d.rds", y))
   if (nrow(configs) > 1) {
-    score_year <- function(y) {
-      ob <- obs_y[[as.character(y)]]
-      if (is.null(ob)) return(NULL)
-      tr <- ob[ob$ho == "", ]; te <- ob[ob$ho != "", ]
-      if (!nrow(te)) return(NULL)
-      E0 <- curve(y)
-      do.call(rbind, lapply(seq_len(nrow(configs)), function(k) {
-        f <- assimilate_year(E0, tr, pixels$cluster, ac_for(k))
-        p <- stats::plogis(E0[cbind(te$pix, te$hday)] + f$corr[cbind(te$pix, te$hday)])
-        stats::aggregate(cbind(w, se) ~ set + k, FUN = sum, data = data.frame(set = te$ho, k = k, w = te$w, se = te$w * (p - te$y)^2))
-      }))
-    }
     ty <- if (!is.null(ac$tune_n_years) && length(years) > ac$tune_n_years) sort(years[sample.int(length(years), ac$tune_n_years)]) else years
     msg("Tuning on withheld observations (%d settings, %d years)", nrow(configs), length(ty))
-    tun <- do.call(rbind, par_fork(ty, score_year, s$threads))
+    jobs <- lapply(ty, function(y) list(file = cf(y), ob = obs_y[[as.character(y)]]))
+    tun <- do.call(rbind, par_jobs(jobs, assim_score_job, s$threads, cluster = pixels$cluster, configs = configs, ac = ac))
     tun <- stats::aggregate(cbind(w, se) ~ set + k, data = tun, FUN = sum)
     tun$brier <- tun$se / tun$w
     crit <- stats::aggregate(brier ~ k, data = tun, FUN = mean)
@@ -77,27 +67,18 @@ reconstruct_snow <- function(ls) {
             "consider widening it", call. = FALSE)
 
   # ---- final fit per year with all observations
-  final_year <- function(y, drop = integer(0)) {
-    E0 <- curve(y); T <- sum(!is.na(E0[1, ]))
+  mpar <- list(min_run = s$metrics$min_run_days, start_month = ssn$start, seasonal = ssn$regime != "aseasonal")
+  final_job <- function(y, drop = integer(0)) {
     ob <- obs_y[[as.character(y)]]
     if (is.null(ob)) ob <- obs[0, ]
     if (length(drop)) ob <- ob[!ob$scene %in% drop, ]
-    f <- assimilate_year(E0, ob, pixels$cluster, acb)
-    P <- matrix(NA_real_, n_pix, 366); P[, seq_len(T)] <- stats::plogis(E0[, seq_len(T)] + f$corr)
-    a <- am(P); a$sdd_raw <- a$sdd
-    P0 <- matrix(NA_real_, n_pix, 366); P0[, seq_len(T)] <- stats::plogis(E0[, seq_len(T)])
-    a0 <- am(P0); a$sdd_model <- a0$sdd; a$scd_model <- a0$scd
-    ob$r <- if (nrow(ob)) f$r else numeric(0)
-    mb <- melt_bounds(ob, n_pix, ac$melt_from_day)
-    need <- ifelse(!is.na(mb$lo) & !is.na(a$sdd) & a$sdd <= mb$lo, mb$lo + 1 - a$sdd,
-                   ifelse(!is.na(mb$hi) & !is.na(a$sdd) & a$sdd > mb$hi, mb$hi - a$sdd, 0))
-    ab <- need != 0 & abs(need) <= ac$melt_bound_max_shift
-    a$sdd[ab] <- a$sdd[ab] + need[ab]
-    a$pix <- pixels$pix; a$hyear <- y
-    a[, c("pix", "hyear", "sdd", "onset", "scd", "sdd_raw", "sdd_model", "scd_model")]
+    list(file = cf(y), ob = ob, y = y)
   }
+  final_year <- function(y, drop = integer(0))
+    assim_final_job(final_job(y, drop), cluster = pixels$cluster, pix = pixels$pix, ac = acb, mpar = mpar)
   msg("Final reconstruction")
-  res <- par_fork(years, final_year, s$threads)
+  res <- par_jobs(lapply(years, final_job), assim_final_job, s$threads, cluster = pixels$cluster, pix = pixels$pix,
+                  ac = acb, mpar = mpar)
   names(res) <- years
   bad <- vapply(res, function(x) inherits(x, "try-error") || is.null(x), logical(1))
   if (any(bad)) stop("Reconstruction failed for years: ", paste(years[bad], collapse = ", "))
@@ -146,7 +127,7 @@ reconstruct_snow <- function(ls) {
       out
     }
     if (length(cand_years)) {
-      removed <- do.call(rbind, par_fork(cand_years, check_year, s$threads))
+      removed <- do.call(rbind, lapply(cand_years, check_year))
       if (!is.null(removed) && nrow(removed)) {
         scenes <- readRDS(lpath(ls, "scenes.rds"))
         removed <- merge(removed, scenes[, c("scene", "file", "date")], by = "scene", all.x = TRUE)
@@ -165,20 +146,54 @@ reconstruct_snow <- function(ls) {
                       n_removed = if (is.null(removed)) 0L else nrow(removed)))
 }
 
-# lapply on forked workers (Unix; sequential elsewhere or with one thread). Calls whose worker died
-# (e.g. killed for lack of memory) or failed are run again sequentially, so no result goes missing.
-par_fork <- function(xs, fun, threads = 1) {
-  wrap <- function(x) list(value = fun(x))
-  if (threads > 1 && .Platform$OS.type == "unix" && isTRUE(getOption("kinos.fork", TRUE))) {
-    gc()          # a smaller heap to copy into the workers
-    res <- suppressWarnings(parallel::mclapply(xs, wrap, mc.cores = threads, mc.preschedule = FALSE))
-    bad <- which(!vapply(res, function(r) is.list(r) && identical(names(r), "value"), logical(1)))
-    if (length(bad)) {
-      msg("  %d of %d parallel call(s) failed (memory?): run again one at a time", length(bad), length(xs))
-      res[bad] <- lapply(xs[bad], wrap)
-    }
-  } else res <- lapply(xs, wrap)
-  lapply(res, `[[`, "value")
+# ---- per-year jobs (run on separate R processes; they use only the helpers listed in par_jobs) ------
+assim_score_job <- function(job, cluster, configs, ac) {
+  ob <- job$ob
+  if (is.null(ob)) return(NULL)
+  tr <- ob[ob$ho == "", ]; te <- ob[ob$ho != "", ]
+  if (!nrow(te)) return(NULL)
+  E0 <- readRDS(job$file) / 100
+  do.call(rbind, lapply(seq_len(nrow(configs)), function(k) {
+    a <- ac; a$sd[["pixel"]] <- configs$pixel_sd[k]; a$ell_scale <- configs$ell_scale[k]
+    f <- assimilate_year(E0, tr, cluster, a)
+    p <- stats::plogis(E0[cbind(te$pix, te$hday)] + f$corr[cbind(te$pix, te$hday)])
+    stats::aggregate(cbind(w, se) ~ set + k, FUN = sum, data = data.frame(set = te$ho, k = k, w = te$w, se = te$w * (p - te$y)^2))
+  }))
+}
+assim_final_job <- function(job, cluster, pix, ac, mpar) {
+  E0 <- readRDS(job$file) / 100; T <- sum(!is.na(E0[1, ])); n_pix <- nrow(E0)
+  ob <- job$ob
+  am <- function(P) annual_metrics(P, mpar$min_run, start_month = mpar$start_month, seasonal = mpar$seasonal)
+  f <- assimilate_year(E0, ob, cluster, ac)
+  P <- matrix(NA_real_, n_pix, 366); P[, seq_len(T)] <- stats::plogis(E0[, seq_len(T)] + f$corr)
+  a <- am(P); a$sdd_raw <- a$sdd
+  P0 <- matrix(NA_real_, n_pix, 366); P0[, seq_len(T)] <- stats::plogis(E0[, seq_len(T)])
+  a0 <- am(P0); a$sdd_model <- a0$sdd; a$scd_model <- a0$scd
+  ob$r <- if (nrow(ob)) f$r else numeric(0)
+  mb <- melt_bounds(ob, n_pix, ac$melt_from_day)
+  need <- ifelse(!is.na(mb$lo) & !is.na(a$sdd) & a$sdd <= mb$lo, mb$lo + 1 - a$sdd,
+                 ifelse(!is.na(mb$hi) & !is.na(a$sdd) & a$sdd > mb$hi, mb$hi - a$sdd, 0))
+  ab <- need != 0 & abs(need) <= ac$melt_bound_max_shift
+  a$sdd[ab] <- a$sdd[ab] + need[ab]
+  a$pix <- pix; a$hyear <- job$y
+  a[, c("pix", "hyear", "sdd", "onset", "scd", "sdd_raw", "sdd_model", "scd_model")]
+}
+
+# Run fun on each job on `threads` fresh R processes (sequentially for 1). Fresh processes, not forks:
+# a session that has just fitted the model holds a large heap, and forked copies of it run out of memory.
+par_jobs <- function(jobs, fun, threads = 1, ...) {
+  threads <- max(1L, min(as.integer(threads), length(jobs)))
+  if (threads == 1) return(lapply(jobs, fun, ...))
+  helpers <- c("assimilate_year", "fit_levels", "prior_bands", "prior_times", "tridiag_solve", "season_ell",
+               "group_support", "annual_metrics", "snow_season", "melt_bounds", "%||%")
+  ns <- environment(par_jobs)
+  env <- new.env(parent = globalenv())
+  for (h in helpers) { f <- get(h, envir = ns); environment(f) <- globalenv(); assign(h, f, envir = env) }
+  environment(fun) <- globalenv()
+  cl <- parallel::makeCluster(threads)
+  on.exit(parallel::stopCluster(cl), add = TRUE)
+  parallel::clusterExport(cl, helpers, envir = env)
+  parallel::parLapplyLB(cl, jobs, fun, ...)
 }
 
 # ---- time-varying hierarchical corrections ---------------------------------------------------------------

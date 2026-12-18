@@ -29,8 +29,9 @@
 #'   (`min_match`, about what Tier 1 scenes reach) and is not at the edge of the search: the whole scene
 #'   is several pixels off (common in Tier 2 TM scenes), and the shift is registered;
 #' * no clear match (a flat correlation surface): the scene fails only if it also matches its own
-#'   place poorly (`r0 < min_r0`): it shows another place or is garbled. Otherwise it is kept as it is
-#'   (smooth, snowy landscapes give flat surfaces);
+#'   place poorly (`r0 < min_r0`) over a large clear area (at least `min_clear` of the sampled
+#'   pixels): it shows another place or is garbled. Otherwise it is kept as it is (smooth, snowy
+#'   landscapes give flat surfaces, and in mostly cloudy scenes the few clear pixels say little);
 #' * no informative fingerprint (cloudy, little overlap, a reference that varies between years): the
 #'   scene is kept, whatever its tier.
 #' References are first built from all Tier 1 scenes, then rebuilt from the Tier 1 scenes that passed.
@@ -44,6 +45,7 @@
 #' @param max_shift Shifts up to this many pixels count as "near" zero.
 #' @param min_distinct,min_distinct_far How much the near (far) match must beat the other.
 #' @param min_match Smallest correlation of a far match that registers a displaced scene.
+#' @param min_clear Smallest clear share of the sampled pixels for a scene to fail.
 #' @param max_search_px Largest shift (pixels) searched.
 #' @param ref_days Half-width (days) of the reference window per fingerprint.
 #' @param min_px,min_ref_sd,min_rel When a fingerprint counts (see Details).
@@ -54,7 +56,7 @@
 #'   [read_geolocation()]).
 #' @export
 check_geolocation <- function(ls, min_r0 = 0.3, max_shift = 3, max_search_px = 12, min_distinct = 0.02,
-                              min_distinct_far = 0.05, min_match = 0.6,
+                              min_distinct_far = 0.05, min_match = 0.6, min_clear = 0.4,
                               ref_days = c(ndvi = 20, ndsi = 10, nir = 15), min_px = 1000,
                               min_ref_sd = c(ndvi = 0.05, ndsi = 0.05, nir = 0.02), min_rel = 0.5,
                               min_gain = 0.02, sample_step = 2, workers = NULL) {
@@ -94,6 +96,7 @@ check_geolocation <- function(ls, min_r0 = 0.3, max_shift = 3, max_search_px = 1
   vals <- run_parallel(jobs, geo_read_scene, workers, cells = base)
   Fm <- lapply(stats::setNames(fp, fp), function(f) vapply(vals, function(v) v[[f]], integer(length(base))))
   snow_free <- vapply(vals, `[[`, numeric(1), "snow_free")
+  clear_share <- colMeans(!is.na(Fm$nir))
   rm(vals)
 
   cc <- function(a, b) {
@@ -130,7 +133,7 @@ check_geolocation <- function(ls, min_r0 = 0.3, max_shift = 3, max_search_px = 1
                               max_search = max_search_px, max_shift = max_shift)
     out
   }
-  decide <- function(T) {
+  decide <- function(T, idx) {
     tested <- !vapply(T, is.null, logical(1))
     g <- function(name) vapply(T, function(t) if (is.null(t) || is.null(t[[name]])) NA_real_ else as.numeric(t[[name]]), numeric(1))
     r0 <- g("r0"); rn <- g("rnear"); rf <- g("rfar")
@@ -139,7 +142,7 @@ check_geolocation <- function(ls, min_r0 = 0.3, max_shift = 3, max_search_px = 1
     displaced <- tested & is.finite(rf0) & rf0 - rn >= min_distinct_far & rf0 >= min_match & !edge
     in_place <- tested & !displaced & rn - rf0 >= min_distinct
     flat <- tested & !displaced & !in_place
-    ok <- !(flat & r0 < min_r0)
+    ok <- !(flat & r0 < min_r0 & clear_share[idx] >= min_clear)
     dx <- ifelse(displaced, g("fdx"), g("ndx")); dy <- ifelse(displaced, g("fdy"), g("ndy"))
     rbest <- ifelse(displaced, rf, rn)
     reg <- (displaced | in_place) & (dx != 0 | dy != 0) & (rbest - r0) >= min_gain
@@ -149,9 +152,9 @@ check_geolocation <- function(ls, min_r0 = 0.3, max_shift = 3, max_search_px = 1
   }
   msg("%s: testing the scenes", ls$site_name)
   t1 <- which(tier == "T1")
-  d1 <- decide(run_tests(t1, tier == "T1"))
+  d1 <- decide(run_tests(t1, tier == "T1"), t1)
   refs <- tier == "T1"; refs[t1[!d1$ok]] <- FALSE
-  d <- decide(run_tests(seq_len(nrow(sc)), refs))
+  d <- decide(run_tests(seq_len(nrow(sc)), refs), seq_len(nrow(sc)))
 
   reason <- ifelse(!d$tested, "untested", ifelse(!d$ok, "no match with its place",
                    ifelse(d$displaced & d$reg, "displaced, registered", ifelse(d$flat, "weak match, kept",
@@ -159,7 +162,7 @@ check_geolocation <- function(ls, min_r0 = 0.3, max_shift = 3, max_search_px = 1
   res <- data.frame(file = sc$file, date = sc$date, sensor = sat, tier = tier,
                     r0 = round(d$r0, 3), r0_ndvi = round(d$r0f[, 1], 3), r0_ndsi = round(d$r0f[, 2], 3),
                     r0_nir = round(d$r0f[, 3], 3), rbest = round(d$rbest, 3), best_dx = d$dx, best_dy = d$dy,
-                    snow_free = round(snow_free, 3), ok = d$ok, reason = reason,
+                    snow_free = round(snow_free, 3), clear = round(clear_share, 3), ok = d$ok, reason = reason,
                     shift_x = ifelse(d$reg, d$dx, 0L), shift_y = ifelse(d$reg, d$dy, 0L))
   utils::write.csv(res, out_file, row.names = FALSE)
   tb <- table(paste(res$sensor, res$tier), ifelse(!d$tested, "untested", ifelse(res$ok, "pass", "fail")))
