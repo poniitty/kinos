@@ -1,63 +1,148 @@
 # kinos
+
 Pekka Niittynen
 
-An R package for fine-scale snow monitoring, hindcasting and forecasting.
+kinos (Finnish for *snowdrift*) reconstructs the daily snow cover of 30 m pixels in Arctic and
+mountain landscapes since 1984, and hindcasts it back to 1950 (or 1940). It combines two sources
+that are incomplete on their own. Landsat images, classified by the
+[snowman](https://github.com/poniitty/snowman) package, see each pixel, but only on clear-sky
+overpass days. The ERA5-Land (or ERA5) reanalysis is continuous in time but coarse. A daily model
+learns what the weather implies for each pixel. A correction step then bends that expectation
+towards each year's images. The same model can later be driven with other weather, e.g. climate
+projections or forecasts.
 
-The plan is to use earlier snowman R package (poniitty/snowman) as an engine in downloading and classifying the Landsat imagery from 1984. The kinos will combine the sparse Landsat information to ERA5-land weather reanalyses and reconstruct the full snow dynamics from 1984 to present. The same models can be used to hindcast and forecast the snow dynamic estimates to the past and to the future.
+Results per sampled pixel and hydrological year:
 
-kinos (Finnish for *snowdrift*) reconstructs the daily snow cover of a sample of 30 m pixels in a
-landscape from the Landsat or Sentinel-2 snow classifications of the
-[snowman](https://github.com/poniitty/snowman) package and daily weather from the ERA5-Land or ERA5
-reanalyses. It hindcasts the snow cover back to the start of the reanalysis, can project it with
-other weather, and gives annual melt-out, snow onset and snow-day sums per pixel and year, their
-trends and annual maps.
+- melt-out day;
+- snow onset day;
+- number of snow-covered days;
+- their trends;
+- annual maps of the whole landscape.
 
-**Status: in development.** The weather module works; the snow model steps are being ported from
-the snowpix workflow (see [DESIGN.md](DESIGN.md)).
+**Status: in development.** All steps run on real landscapes. They have been tested on Kilpisjärvi
+(NW Finland) and Adventdalen (Svalbard) windows and on a synthetic landscape with a known snow
+cover. Defaults may still change.
 
 ## Installation
 
 ```r
+install.packages("lightgbm")             # the snow model (not installed automatically)
 # install.packages("pak")
-pak::pak("poniitty/kinos")
+pak::pak(c("poniitty/snowman", "poniitty/kinos"))
 ```
+
+Some steps run on several R processes, and those processes load the installed kinos. Reinstall
+after each update.
 
 ## Weather data: one-time set-up
 
-kinos downloads ERA5-Land (default, 0.1 degree, from 1950) or ERA5 (0.25 degree, from 1940) hourly
-time series from the Copernicus Climate Data Store (CDS) and turns them into daily weather.
+kinos downloads hourly time series from the Copernicus Climate Data Store (CDS) and turns them into
+daily weather:
+
+- ERA5-Land (default): 0.1°, from 1950;
+- ERA5: 0.25°, from 1940.
 
 1. Create a free account at <https://cds.climate.copernicus.eu>.
-2. Copy the personal access token from your profile page and make it available to R, e.g. in
-   `~/.Renviron`: `CDSAPI_KEY=<token>` (or `key: <token>` in `~/.cdsapirc`).
+2. Make the personal access token from your profile page available to R, e.g. as
+   `CDSAPI_KEY=<token>` in `~/.Renviron` (or `key: <token>` in `~/.cdsapirc`).
 3. Accept the licences once on the dataset pages:
    [ERA5-Land time series](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land-timeseries) and
    [ERA5 time series](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-single-levels-timeseries).
 
-Downloads are cached per weather cell (`kinos_cache()`, or `options(kinos.cache = "/path")`), so
-neighbouring landscapes share them and nothing is downloaded twice.
+Downloads are cached per weather cell (`options(kinos.cache = "/path")`), so neighbouring landscapes
+share them. An existing archive of daily GeoTIFFs can be used instead (`get_weather(source = "rasters")`).
 
-## Use so far
+## Workflow
+
+kinos works on a snowman landscape folder `<snowman_dir>/<site>/`. It needs these snowman outputs:
+
+- the scene table;
+- the classifications;
+- `snow_variables.tif` from `snowman::calc_snow_variables()`;
+- the raw images, as long as the geolocation check has not been run.
+
+kinos writes everything into the subfolder `kinos/`.
 
 ```r
 library(kinos)
 
-# a landscape: the snowman outputs of one site; kinos writes into its subfolder kinos/
-ls <- kinos_landscape("kilpisjarvi", snowman_dir = "/scratch/snow/landsat")
+ls <- kinos_landscape("kilpisjarvi", snowman_dir = "/scratch/project/kinos", aoi = aoi,
+                      settings = kinos_settings(threads = 4))
 
-# daily weather of the landscape's ERA5-Land cells (T degC, P mm/day, SW W/m2)
-ls <- get_weather(ls)
-w <- read_weather(ls)
+ls <- check_geolocation(ls)       # 1. find misplaced Landsat scenes, register shifted ones
+ls <- get_weather(ls)             # 2. ERA5-Land daily weather of the landscape's cells
+ls <- sample_pixels(ls)           # 3. stratified pixel sample (+ optional study points)
+ls <- prepare_observations(ls)    # 4. soft snow labels of the pixels from every kept scene
+ls <- prepare_weather(ls)         # 5. weather memories on elevation bands
+ls <- fit_snow_model(ls)          # 6. daily model, cross-fitted by year blocks; hindcast
+ls <- reconstruct_snow(ls)        # 7. corrections towards each year's images
+ls <- snow_trends(ls)             # 8. per-pixel trends
+ls <- map_snow(ls)                # 9. annual maps of the landscape
 
-# or for any area, without a landscape
+# or all at once; finished steps are skipped
+ls <- run_kinos(ls)
+```
+
+| Output (in `<site>/kinos/`) | Contents | Read with |
+|---|---|---|
+| `geolocation.csv` | Per scene: correlation with its place, decision, registered shift | `read_geolocation()` |
+| `pixels.rds` | Sampled pixels, their context, cluster and design weight | `read_pixels()` |
+| `model/cv.csv` | Out-of-fold skill of the daily model per year block | `read.csv()` |
+| `annual_model.csv.gz` | Model-only melt-out, onset and snow days, all years | `read_annual(ls, "model")` |
+| `annual_recon.csv.gz` | Image-anchored values, years with observations | `read_annual(ls, "recon")` |
+| (combined) | Reconstruction, extended back with the offset-adjusted model | `read_annual(ls)` |
+| `pixel_trends.csv` | Per pixel: mean, trend and its SE per metric and series | `read.csv()` |
+| `maps/<metric>_annual.tif` | One layer per hydrological year | `terra::rast()` |
+
+Hydrological years start on 1 September by default and are named by the year they end in. The start
+is detected from the snow climatology, or set in the settings. Melt-out and onset are days of the
+hydrological year; 367 means the snow survived the summer. `kinos_settings()` lists every setting.
+
+## Scene geolocation
+
+Some Landsat scenes, mostly Tier 2 TM, show another place or are several pixels off. Their snow
+classifications still look plausible, because the snowman classifiers also use fixed predictors of
+the place. `check_geolocation()` therefore uses the images themselves. It correlates NDVI, NDSI and
+near-infrared patterns of every scene with a same-season Tier 1 reference over shifts of up to 12
+pixels. Then:
+
+- scenes in place are kept;
+- shifts of up to 3 px, and good matches farther away ("displaced" scenes), are registered;
+- only scenes that match neither their place nor any nearby position, over a large clear area, are
+  left out.
+
+High-Arctic Tier 2 scenes are mostly in place. At Adventdalen 16 of 1076 scenes fail, all of them
+visibly another place or garbled.
+
+## Clean-up
+
+kinos never deletes data on its own. When all work on a landscape is done (also with ruska),
+`clean_kinos()` removes the parts you name: intermediate files, models, observation tables, the raw
+images or the snowman predictors. It first lists what would be removed:
+
+```r
+clean_kinos(ls, c("intermediate", "imagery"))                   # what would go, and how much
+clean_kinos(ls, c("intermediate", "imagery"), dry_run = FALSE)  # remove it
+```
+
+## Other weather input
+
+```r
+# daily weather for any area, without a landscape
 w <- get_weather(sf::st_read("my_area.gpkg"), source = "era5", years = c(1940, 2025))
 
-# or from an existing archive of daily GeoTIFFs
+# from an existing archive of daily GeoTIFFs
 ls <- get_weather(ls, source = "rasters", dir = "/data/ERA5_daily",
                   vars = era_var_map(T = list(pattern = "2m_temperature", scale = 0.1, offset = -273.15),
                                      P = list(pattern = "total_precipitation", scale = 0.01),
                                      SW = list(pattern = "surface_solar_radiation_downwards", scale = 1 / 86400)))
 ```
 
-Related packages: [snowman](https://github.com/poniitty/snowman) (snow classification and multi-year
-snow variables from satellite images) and ruska (vegetation phenology).
+## Related packages
+
+- [snowman](https://github.com/poniitty/snowman): Landsat and Sentinel-2 download, snow
+  classification and multi-year snow variables;
+- ruska: vegetation phenology from the same images.
+
+A method description is in preparation. Design notes are in [DESIGN.md](DESIGN.md), changes in
+[NEWS.md](NEWS.md).
