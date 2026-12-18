@@ -11,8 +11,9 @@
 #' Each kept scene gives, per clear pixel (class 1-3), a soft snow label and a weight:
 #' `y = snow / (land + water + snow)`, `w = (land + water + snow) / 100` (the share not attributed to
 #' cloud or artificial surfaces). Observations with `w < min_label_w` are dropped. With the setting
-#' `peak_weight` (e.g. 0.1), the weight of a tested scene is also scaled by `min(1, peak / peak_weight)`,
-#' so scenes with a weak geolocation peak count less.
+#' `geo_weight` (e.g. 0.6), the weight of a tested scene is also scaled by `min(1, r0 / geo_weight)`
+#' (`r0`: its correlation with its reference in [check_geolocation()]), so scenes that match their
+#' place poorly count less.
 #'
 #' @param ls A landscape after [sample_pixels()].
 #' @param workers Parallel R processes (default: `threads` of the settings).
@@ -29,7 +30,7 @@ prepare_observations <- function(ls, workers = NULL) {
   sc <- sc[file.exists(file.path(cls_dir, sc$file)), c("file", "date"), drop = FALSE]
   sc <- sc[order(sc$date), , drop = FALSE]
   sc$scene <- seq_len(nrow(sc))
-  sc$shift_x <- 0L; sc$shift_y <- 0L; sc$geo_ok <- TRUE; sc$peak <- NA_real_
+  sc$shift_x <- 0L; sc$shift_y <- 0L; sc$geo_ok <- TRUE; sc$r0 <- NA_real_
 
   if (isTRUE(so$use_geolocation) && ls$sensor == "landsat") {
     if (file.exists(lpath(ls, "geolocation.csv"))) {
@@ -38,9 +39,9 @@ prepare_observations <- function(ls, workers = NULL) {
       has <- !is.na(m)
       sc$geo_ok[has] <- g$ok[m[has]]
       sc$shift_x[has] <- as.integer(g$shift_x[m[has]]); sc$shift_y[has] <- as.integer(g$shift_y[m[has]])
-      sc$peak[has] <- g$peak[m[has]]
+      sc$r0[has] <- g$r0[m[has]]
       if (any(!has)) warning(sum(!has), " scene(s) are not in geolocation.csv (kept unchecked)", call. = FALSE)
-      msg("Geolocation: %d scene(s) left out, %d shifted by one pixel", sum(!sc$geo_ok), sum(sc$shift_x != 0 | sc$shift_y != 0))
+      msg("Geolocation: %d scene(s) left out, %d registered (shifted)", sum(!sc$geo_ok), sum(sc$shift_x != 0 | sc$shift_y != 0))
     } else warning("No geolocation check: misplaced scenes are kept. Run check_geolocation() first ",
                    "(it needs the raw images)", call. = FALSE)
   }
@@ -61,9 +62,9 @@ prepare_observations <- function(ls, workers = NULL) {
     o$scene <- k; o
   }))
   if (is.null(obs) || !nrow(obs)) stop("No observations left after the scene quality control")
-  if (!is.null(so$peak_weight)) {
-    pk <- scenes$peak[obs$scene]
-    f <- ifelse(is.na(pk), 1, pmin(1, pmax(pk, 0) / so$peak_weight))
+  if (!is.null(so$geo_weight)) {
+    pk <- scenes$r0[obs$scene]
+    f <- ifelse(is.na(pk), 1, pmin(1, pmax(pk, 0) / so$geo_weight))
     obs$w <- obs$w * f
     obs <- obs[obs$w >= so$min_label_w, ]
   }

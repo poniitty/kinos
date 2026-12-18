@@ -52,7 +52,7 @@ ls <- kinos_landscape(site, snowman_dir = base_dir, aoi = aoi,
 # needs the raw images: run it before any images are removed (clean_kinos() refuses until it has run)
 ls <- check_geolocation(ls, workers = workers)
 g <- read_geolocation(ls)
-table(paste(g$sensor, g$tier), ifelse(is.na(g$peak), "untested", ifelse(g$ok, "pass", "fail")))
+table(paste(g$sensor, g$tier), ifelse(g$reason == "untested", "untested", ifelse(g$ok, "pass", "fail")))
 
 # ---- 3. Weather -------------------------------------------------------------------------------------
 cds_check_key()                          # stops with instructions if the CDS key is missing

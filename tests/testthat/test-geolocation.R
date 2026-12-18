@@ -9,7 +9,7 @@ fake_geo_site <- function() {
   smooth <- function(seed) { set.seed(seed); x <- terra::setValues(r, rnorm(n * n))
     x <- terra::focal(x, matrix(1, 7, 7), mean, na.rm = TRUE); x <- (x - terra::global(x, "mean")[[1]]) / terra::global(x, "sd")[[1]]; x }
   field <- smooth(1); other <- smooth(2)
-  shift1 <- function(x) { m <- terra::as.matrix(x, wide = TRUE); m <- cbind(m[, 1], m[, -n]); terra::setValues(x, as.vector(t(m))) }
+  shiftk <- function(x, k) { m <- terra::as.matrix(x, wide = TRUE); m <- cbind(m[, rep(1, k)], m[, 1:(n - k)]); terra::setValues(x, as.vector(t(m))) }
   dn <- function(refl) round((refl + 0.2) / 2.75e-5)
   write_scene <- function(file, f) {
     f <- tanh(f / 2)
@@ -34,10 +34,14 @@ fake_geo_site <- function() {
   sc$kind[at(2003)] <- "elsewhere"; sc$tier[at(2003)] <- "T2"
   sc$kind[at(2004)] <- "t2good";    sc$tier[at(2004)] <- "T2"
   sc$kind[at(2005)] <- "shifted"
+  sc$kind[at(2006)] <- "shifted3"; sc$tier[at(2006)] <- "T2"
+  sc$kind[at(2007)] <- "t2noisy";  sc$tier[at(2007)] <- "T2"
+  sc$kind[at(2008)] <- "shifted6"
   sc$file <- sprintf("LT05_L2SP_194012_%s_20220506_02_%s_093131GMT.tif", format(sc$date, "%Y%m%d"), sc$tier)
   sc$satid <- "LT05"
   for (k in seq_len(nrow(sc))) {
-    f <- switch(sc$kind[k], elsewhere = other, shifted = shift1(field), field)
+    f <- switch(sc$kind[k], elsewhere = other, shifted = shiftk(field, 1), shifted3 = shiftk(field, 3), shifted6 = shiftk(field, 6),
+                t2noisy = field + terra::setValues(r, rnorm(n * n, 0, 1.2)), field)
     write_scene(sc$file[k], f)
   }
   utils::write.csv(sc[, c("file", "date", "tier", "satid")], file.path(d, "imagery", "lss_final.csv"), row.names = FALSE)
@@ -46,11 +50,11 @@ fake_geo_site <- function() {
   list(base = base, sc = sc)
 }
 
-test_that("the geolocation check fails a scene of another place and finds a one-pixel shift", {
+test_that("the geolocation check fails a scene of another place, keeps noisy ones and registers shifts", {
   op <- options(kinos.verbose = FALSE); on.exit(options(op))
   s <- fake_geo_site()
   ls <- kinos_landscape("site", s$base)
-  ls <- check_geolocation(ls, min_px = 300, workers = 1)
+  ls <- check_geolocation(ls, min_px = 300, max_search_px = 9, workers = 1)
   g <- read_geolocation(ls)
   k <- match(s$sc$file, g$file)
   expect_false(g$ok[k[s$sc$kind == "elsewhere"]])
@@ -60,6 +64,14 @@ test_that("the geolocation check fails a scene of another place and finds a one-
   expect_true(sh$ok)
   expect_equal(c(sh$shift_x, sh$shift_y), c(1, 0))     # content one column east of where it belongs
   expect_true(all(g$shift_x[k[s$sc$kind == "good"]] == 0))
+  s3 <- g[k[s$sc$kind == "shifted3"], ]
+  expect_true(s3$ok)
+  expect_equal(c(s3$shift_x, s3$shift_y), c(3, 0))
+  expect_true(g$ok[k[s$sc$kind == "t2noisy"]])
+  s6 <- g[k[s$sc$kind == "shifted6"], ]
+  expect_true(s6$ok)
+  expect_equal(c(s6$shift_x, s6$shift_y), c(6, 0))
+  expect_lt(g$r0[k[s$sc$kind == "elsewhere"]], 0.3)
   expect_true("geolocation" %in% names(ls$steps))
 })
 

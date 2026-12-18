@@ -85,7 +85,7 @@ kinos_defaults <- function() list(
     qc_min_cert = 0.6,            # minimum mean classification confidence of a scene
     min_label_w = 0.2,            # observations with a smaller weight ((land + water + snow) / 100) are dropped
     use_geolocation = TRUE,       # drop scenes that fail check_geolocation() and apply its one-pixel shifts
-    peak_weight = NULL            # e.g. 0.1: scale the weight of tested scenes by min(1, peak / 0.1)
+    geo_weight = NULL             # e.g. 0.6: scale the weight of tested scenes by min(1, r0 / 0.6)
   ),
   weather = list(
     source = "era5land",          # "era5land", "era5" or "rasters"

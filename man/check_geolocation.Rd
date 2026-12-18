@@ -6,13 +6,16 @@
 \usage{
 check_geolocation(
   ls,
-  min_peak = c(T1 = 0, T2 = 0.04),
-  shift_px = 4,
+  min_r0 = 0.3,
+  max_shift = 3,
+  max_search_px = 12,
+  min_distinct = 0.02,
+  min_distinct_far = 0.05,
+  min_match = 0.6,
   ref_days = c(ndvi = 20, ndsi = 10, nir = 15),
   min_px = 1000,
   min_ref_sd = c(ndvi = 0.05, ndsi = 0.05, nir = 0.02),
   min_rel = 0.5,
-  max_snow_free = 0.05,
   min_gain = 0.02,
   sample_step = 2,
   workers = NULL
@@ -21,33 +24,38 @@ check_geolocation(
 \arguments{
 \item{ls}{A landscape from \code{\link[=kinos_landscape]{kinos_landscape()}}.}
 
-\item{min_peak}{Smallest accepted combined peak for Tier 1 and Tier 2 scenes.}
+\item{min_r0}{A scene whose best match is far from zero fails when its correlation at zero shift is
+below this.}
 
-\item{shift_px}{Shift (pixels) of the peak test.}
+\item{max_shift}{Shifts up to this many pixels count as "near" zero.}
+
+\item{max_search_px}{Largest shift (pixels) searched.}
+
+\item{min_distinct, min_distinct_far}{How much the near (far) match must beat the other.}
+
+\item{min_match}{Smallest correlation of a far match that registers a displaced scene.}
 
 \item{ref_days}{Half-width (days) of the reference window per fingerprint.}
 
 \item{min_px, min_ref_sd, min_rel}{When a fingerprint counts (see Details).}
 
-\item{max_snow_free}{Untested Tier 2 scenes fail when more than this share of their clear pixels is
-snow-free.}
+\item{min_gain}{Correlation gain needed to register a shift.}
 
-\item{min_gain}{Correlation gain needed to accept a one-pixel shift.}
+\item{sample_step}{Every \code{sample_step}th pixel in rows and columns is compared.}
 
-\item{sample_step}{Every \code{sample_step}th pixel in rows and columns is tested.}
-
-\item{workers}{Parallel R processes for reading the images (default: \code{threads} of the settings).}
+\item{workers}{Parallel R processes (default: \code{threads} of the settings).}
 }
 \value{
 The landscape, invisibly; the result is in \code{geolocation.csv} in its folder (read it with
 \code{\link[=read_geolocation]{read_geolocation()}}).
 }
 \description{
-Finds Landsat scenes that are not where they should be. At Kilpisjarvi most Tier 2 TM scenes show
-another place altogether, and some Tier 1 scenes are off too. Their snow classifications still look
-plausible, because the snowman classifiers also use fixed predictors of the place (elevation, ESA
-water, median images), so a check on the classifications alone is fooled: the check uses the
-images themselves.
+Finds Landsat scenes that are clearly not where they should be, and registers scenes that are a few
+pixels off. The snow classifications cannot show this (the snowman classifiers also use fixed
+predictors of the place, so a scene of another place still gets a plausible snow map): the check
+uses the images themselves. It is built to keep every scene that is not clearly wrong: Tier 2 is
+common in the high Arctic and on snowy scenes (few ground control points, low sun), and most such
+scenes are in place.
 }
 \details{
 Each scene is compared with a reference: the mean of Tier 1 scenes of other years within a few days
@@ -56,25 +64,31 @@ carries information:
 \itemize{
 \item NDVI of clear, snow-free pixels (summer),
 \item NDSI of clear pixels (snow patterns during melt and in autumn),
-\item near-infrared reflectance of clear pixels (terrain and lakes, also in snow-covered scenes).
+\item near-infrared reflectance of clear pixels (terrain, water and coast, also in snow-covered scenes).
 }
 
-The test is the shape of the correlation around zero shift, as in ruska's geometry check: \code{peak} =
-correlation at zero shift minus the best correlation with the scene moved \code{shift_px} pixels in any
-of 8 directions. A well-placed scene correlates best at zero shift, even when its correlation is low
-(melting snow, haze, low sun); a misplaced one does not. A fingerprint counts only when the scene has
-at least \code{min_px} clear sampled pixels, its reference varies (\code{min_ref_sd}) and the reference is
-consistent between odd and even years (\code{min_rel}); the fingerprints are averaged with weights
-(consistency squared). References are rebuilt from the Tier 1 scenes that passed, and the scenes
-tested again.
+A fingerprint counts when the scene has at least \code{min_px} clear sampled pixels, its reference varies
+(\code{min_ref_sd}) and the reference is consistent between odd and even years (\code{min_rel}); fingerprints
+are combined with weights (consistency squared). The scene is then correlated with its reference at
+zero shift (\code{r0}) and over shifts of up to \code{max_search_px} pixels in every direction (a coarse grid,
+every shift within \code{max_shift} of zero, and a refinement around the best).
 
-A scene fails when its combined peak is below \code{min_peak} (by tier: Tier 1 scenes, which USGS has
-already checked, fail only when clearly misplaced). A scene without an informative fingerprint
-(cloudy, tiny overlap) is untested: it passes, except a Tier 2 scene with more than \code{max_snow_free}
-of its clear pixels snow-free (where its position would matter). A passing scene whose fingerprints
-agree on a one-pixel shift that raises the correlation by at least \code{min_gain} gets \code{shift_x},
-\code{shift_y} (columns east, rows south: the scene's content is that far off); kinos then reads its
-observations from the shifted pixels.
+Decisions, from the best match within \code{max_shift} pixels of zero ("near") and the best farther away
+("far"):
+\itemize{
+\item in place: the near match beats the far one by at least \code{min_distinct}. If the best near shift is
+not zero and raises the correlation by at least \code{min_gain}, it is registered (\code{shift_x}, \code{shift_y}:
+columns east, rows south; kinos then reads the scene's observations from the shifted pixels);
+\item displaced: the far match beats the near one by at least \code{min_distinct_far}, is itself a good match
+(\code{min_match}, about what Tier 1 scenes reach) and is not at the edge of the search: the whole scene
+is several pixels off (common in Tier 2 TM scenes), and the shift is registered;
+\item no clear match (a flat correlation surface): the scene fails only if it also matches its own
+place poorly (\code{r0 < min_r0}): it shows another place or is garbled. Otherwise it is kept as it is
+(smooth, snowy landscapes give flat surfaces);
+\item no informative fingerprint (cloudy, little overlap, a reference that varies between years): the
+scene is kept, whatever its tier.
+References are first built from all Tier 1 scenes, then rebuilt from the Tier 1 scenes that passed.
+}
 
 Needs the raw images (\verb{imagery/*GMT.tif}) next to the classifications: run it before the images are
 deleted. Sentinel-2 scenes are not checked (their geolocation is accurate).

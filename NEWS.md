@@ -1,10 +1,19 @@
 # kinos (development version)
 
+* `check_geolocation()` rewritten to keep every scene that is not clearly wrong, whatever its tier:
+  each scene is correlated with its same-season Tier 1 reference over shifts of up to
+  `max_search_px` (12) pixels. Scenes in place pass (shifts up to `max_shift` = 3 px are registered);
+  scenes whose best match is a good, distinct match farther away are "displaced" and registered (many
+  Tier 2 TM scenes are 5-11 px off); only scenes with no clear match and a poor match with their own
+  place (`r0 < min_r0`) fail. Untested scenes are kept for both tiers. The fingerprints are read only
+  at the sampled lattice for the references and per scene for the shift search, so memory no longer
+  grows with the number of shifts. Adventdalen (Svalbard, half Tier 2): 32 of 1076 scenes fail
+  (304 with the old peak test); Kilpisjarvi: 88 of 1176 (153 before).
 * The snowpix steps as functions: `sample_pixels()`, `prepare_observations()`, `prepare_weather()`,
   `fit_snow_model()`, `reconstruct_snow()`, `snow_trends()`, `map_snow()`, `read_annual()`, and
   `run_kinos()` for all of them (finished steps are skipped).
 * `prepare_observations()` leaves out scenes that fail `check_geolocation()` and reads shifted scenes
-  from their shifted pixels; optional down-weighting of weakly placed scenes (`peak_weight`).
+  from their shifted pixels; optional down-weighting of weakly matching scenes (`geo_weight`).
 * Leak-free cross-fitting in `fit_snow_model()`: pixel snowpack parameters and the pixel climatology
   are learned from the training years of each fold only (the snowpack errors are accumulated per year
   in one pass, so this costs no extra pass); the number of boosting rounds is the minimum of the mean

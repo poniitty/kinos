@@ -30,6 +30,7 @@ of the place are left out (unless their water map agrees with permanent water).
 Each kept scene gives, per clear pixel (class 1-3), a soft snow label and a weight:
 \code{y = snow / (land + water + snow)}, \code{w = (land + water + snow) / 100} (the share not attributed to
 cloud or artificial surfaces). Observations with \code{w < min_label_w} are dropped. With the setting
-\code{peak_weight} (e.g. 0.1), the weight of a tested scene is also scaled by \code{min(1, peak / peak_weight)},
-so scenes with a weak geolocation peak count less.
+\code{geo_weight} (e.g. 0.6), the weight of a tested scene is also scaled by \code{min(1, r0 / geo_weight)}
+(\code{r0}: its correlation with its reference in \code{\link[=check_geolocation]{check_geolocation()}}), so scenes that match their
+place poorly count less.
 }

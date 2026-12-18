@@ -110,9 +110,9 @@ fake_site <- function(base = tempfile("kinos_site_"), site = "synth", years = 19
   write_csv_gz(data.frame(cell_id = "c1", date = dates, T = Tw, P = Pw, SW = SW), file.path(ls$dir, "weather", "daily.csv.gz"))
   ls <- mark_done(ls, "weather", source = "test", from = min(dates), to = max(dates))
   if (bad_scene) {
-    g <- data.frame(file = files, date = sd, sensor = "LT05", tier = "T1", peak = 0.2, ok = TRUE, reason = "",
+    g <- data.frame(file = files, date = sd, sensor = "LT05", tier = "T1", r0 = 0.8, ok = TRUE, reason = "",
                     shift_x = 0L, shift_y = 0L)
-    g$ok[5] <- FALSE; g$peak[5] <- -0.1
+    g$ok[5] <- FALSE; g$r0[5] <- 0.05
     utils::write.csv(g, file.path(ls$dir, "geolocation.csv"), row.names = FALSE)
     ls <- mark_done(ls, "geolocation")
   }
