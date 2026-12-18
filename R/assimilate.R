@@ -16,6 +16,17 @@
 #' (`scenes_removed.csv`).
 #'
 #' @param ls A landscape after [fit_snow_model()].
+#' **Uncertainty** (optional, setting `n_samples`, e.g. 20): the corrections are drawn `n_samples` times
+#' from their approximate posterior (Gaussian at the fit, levels drawn independently), the annual
+#' metrics are computed for every draw, and their standard deviations are kept (`sdd_sd`, `onset_sd`,
+#' `scd_sd`). The cost is roughly `n_samples` times that of the final fit.
+#'
+#' **Model skill by melt timing** (`model/skill_melt_timing.csv`): per class of early, intermediate and
+#' late melting pixels (terciles of the snowman snow-cover duration), the error of the out-of-fold model
+#' melt-out against the image-anchored one (mean absolute error, bias), the correlation of the class's
+#' yearly mean anomalies between model and reconstruction, and the correlation of the class's yearly
+#' anomalies with those of the other classes (do they vary together from year to year?).
+#'
 #' @return The landscape, invisibly; `annual_recon.csv.gz` (melt-out, onset and snow-day sum per pixel
 #'   and year with observations) in its folder (see [read_annual()]).
 #' @export
@@ -141,7 +152,13 @@ reconstruct_snow <- function(ls) {
         if (is.null(removed)) 0L else nrow(removed))
   }
   annual <- do.call(rbind, res)
-  write_csv_gz(annual[, c("pix", "hyear", "sdd", "onset", "scd", "sdd_model", "scd_model")], lpath(ls, "annual_recon.csv.gz"))
+  keep <- c("pix", "hyear", "sdd", "onset", "scd", "sdd_model", "scd_model")
+  if (isTRUE(acb$n_samples > 0)) keep <- c(keep, "sdd_sd", "onset_sd", "scd_sd")
+  write_csv_gz(annual[, keep], lpath(ls, "annual_recon.csv.gz"))
+  mt <- melt_timing_skill(annual, read_pixels(ls))
+  utils::write.csv(mt, lpath(ls, "model", "skill_melt_timing.csv"), row.names = FALSE)
+  msg("Model melt-out against the reconstruction (out-of-fold), by melt timing: %s",
+      paste(sprintf("%s MAE %.1f d, r %.2f", mt$melt_timing, mt$mae_sdd, mt$r_anomaly), collapse = "; "))
   invisible(mark_done(ls, "reconstruction", pixel_sd = acb$sd[["pixel"]], ell_scale = acb$ell_scale,
                       n_removed = if (is.null(removed)) 0L else nrow(removed)))
 }
@@ -176,7 +193,17 @@ assim_final_job <- function(job, cluster, pix, ac, mpar) {
   ab <- need != 0 & abs(need) <= ac$melt_bound_max_shift
   a$sdd[ab] <- a$sdd[ab] + need[ab]
   a$pix <- pix; a$hyear <- job$y
-  a[, c("pix", "hyear", "sdd", "onset", "scd", "sdd_raw", "sdd_model", "scd_model")]
+  a$sdd_sd <- NA_real_; a$onset_sd <- NA_real_; a$scd_sd <- NA_real_
+  if (isTRUE(ac$n_samples > 0)) {
+    set.seed(job$y)
+    S <- lapply(sample_corrections(f, cluster, ac$n_samples), function(cs) {
+      Ps <- matrix(NA_real_, n_pix, 366); Ps[, seq_len(T)] <- stats::plogis(E0[, seq_len(T)] + cs)
+      am(Ps)
+    })
+    sdv <- function(v) apply(vapply(S, function(x) if (v == "scd") x[[v]] else pmin(x[[v]], 367), numeric(n_pix)), 1, stats::sd, na.rm = TRUE)
+    a$sdd_sd <- sdv("sdd"); a$onset_sd <- sdv("onset"); a$scd_sd <- sdv("scd")
+  }
+  a[, c("pix", "hyear", "sdd", "onset", "scd", "sdd_raw", "sdd_model", "scd_model", "sdd_sd", "onset_sd", "scd_sd")]
 }
 
 # Run fun on each job on `threads` fresh R processes (sequentially for 1). Fresh processes, not forks:
@@ -184,7 +211,8 @@ assim_final_job <- function(job, cluster, pix, ac, mpar) {
 par_jobs <- function(jobs, fun, threads = 1, ...) {
   threads <- max(1L, min(as.integer(threads), length(jobs)))
   if (threads == 1) return(lapply(jobs, fun, ...))
-  helpers <- c("assimilate_year", "fit_levels", "prior_bands", "prior_times", "tridiag_solve", "season_ell",
+  helpers <- c("assimilate_year", "fit_levels", "prior_bands", "prior_times", "tridiag_solve", "tridiag_sample",
+               "sample_corrections", "season_ell",
                "group_support", "annual_metrics", "snow_season", "melt_bounds", "%||%")
   ns <- environment(par_jobs)
   env <- new.env(parent = globalenv())
@@ -232,6 +260,7 @@ season_ell <- function(knots, values, scale = 1, T = 366) stats::approx(knots, v
 fit_levels <- function(E0, ob, cluster, pb, levels, wobs, n_iter, sd_scene) {
   n_pix <- nrow(E0); T <- ncol(E0); K <- max(cluster)
   X <- list(L = matrix(0, 1, T), C = matrix(0, K, T), P = matrix(0, n_pix, T))
+  Hs <- list(L = matrix(0, 1, T), C = matrix(0, K, T), P = matrix(0, n_pix, T))
   sc <- factor(ob$scene); s <- numeric(nlevels(sc)); sci <- as.integer(sc)
   unit <- list(L = rep(1L, nrow(ob)), C = cluster[ob$pix], P = ob$pix)
   nun <- c(L = 1L, C = K, P = n_pix)
@@ -244,6 +273,7 @@ fit_levels <- function(E0, ob, cluster, pb, levels, wobs, n_iter, sd_scene) {
       g <- rowsum(wobs * (ob$y - p), key); h <- rowsum(wobs * p * (1 - p), key)
       G <- matrix(0, nun[[lv]], T); H <- G
       G[as.integer(rownames(g))] <- g; H[as.integer(rownames(h))] <- h
+      Hs[[lv]] <- H
       rows <- if (lv == "P") which(rowSums(H) > 0) else seq_len(nun[[lv]])
       if (!length(rows)) next
       Rhs <- G[rows, , drop = FALSE] - prior_times(X[[lv]][rows, , drop = FALSE], pb[[lv]])
@@ -254,7 +284,23 @@ fit_levels <- function(E0, ob, cluster, pb, levels, wobs, n_iter, sd_scene) {
     g <- rowsum(wobs * (ob$y - p), sci)[, 1]; h <- rowsum(wobs * p * (1 - p), sci)[, 1]
     s <- s + (g - s / sd_scene^2) / (h + 1 / sd_scene^2)
   }
-  list(X = X, s = stats::setNames(s, levels(sc)))
+  list(X = X, s = stats::setNames(s, levels(sc)), Hs = Hs)
+}
+
+# Draw from N(0, (diag(H) + Q)^-1) for each row: Cholesky of the tridiagonal precision
+tridiag_sample <- function(H, pb) {
+  n <- nrow(H); T <- ncol(H)
+  ll <- c(0, pb$lamd); lr <- c(pb$lamd, 0)
+  l <- matrix(0, n, T); m <- matrix(0, n, T)
+  l[, 1] <- sqrt(H[, 1] + pb$lam0[1] + lr[1])
+  for (t in 2:T) {
+    m[, t] <- -ll[t] / l[, t - 1]
+    l[, t] <- sqrt(pmax(H[, t] + pb$lam0[t] + ll[t] + lr[t] - m[, t]^2, 1e-12))
+  }
+  z <- matrix(stats::rnorm(n * T), n, T)
+  X <- matrix(0, n, T); X[, T] <- z[, T] / l[, T]
+  for (t in (T - 1):1) X[, t] <- (z[, t] - m[, t + 1] * X[, t + 1]) / l[, t]
+  X
 }
 
 # mean residual of each observation's group in other scenes within +-window days
@@ -297,7 +343,15 @@ assimilate_year <- function(E0, ob, cluster, ac) {
   fb <- fit_levels(E0, ob, cluster, pb, c("L", "C", "P"), ob$w * mult, ac$n_iter, ac$sd_scene)
   X <- fb$X
   corr <- X$P + X$C[cluster, , drop = FALSE] + matrix(X$L[1, ], n_pix, T, byrow = TRUE)
-  list(corr = corr, L = X$L[1, ], C = X$C, scene = fb$s, r = mult, T = T)
+  list(corr = corr, L = X$L[1, ], C = X$C, scene = fb$s, r = mult, T = T, Hs = fb$Hs, pb = pb)
+}
+
+# n_samples draws of the corrections from their approximate posterior (Gaussian at the fit)
+sample_corrections <- function(f, cluster, n_samples) {
+  n_pix <- length(cluster)
+  lapply(seq_len(n_samples), function(k)
+    f$corr + tridiag_sample(f$Hs$P, f$pb$P) + tridiag_sample(f$Hs$C, f$pb$C)[cluster, , drop = FALSE] +
+      matrix(tridiag_sample(f$Hs$L, f$pb$L)[1, ], n_pix, f$T, byrow = TRUE))
 }
 
 # melt-out bracket from confident melt-season observations: the split of the pixel's dated snowy/bare
@@ -317,4 +371,28 @@ melt_bounds <- function(ob, n_pix, from_day = 182, conf = 0.8) {
     lo[sp$pix[1]] <- sp$hday[best[1]]; hi[sp$pix[1]] <- sp$hday[best[length(best)] + 1]
   }
   data.frame(lo = lo, hi = hi)
+}
+
+# out-of-fold model melt-out against the reconstruction, per melt-timing class of the pixels
+melt_timing_skill <- function(annual, pixels) {
+  cl <- melt_timing_class(pixels)[match(annual$pix, pixels$pix)]
+  a <- annual[annual$sdd < 367 & annual$sdd_model < 367, ]
+  cl <- cl[annual$sdd < 367 & annual$sdd_model < 367]
+  # yearly class means and their anomalies
+  ym <- function(v) tapply(a[[v]], list(a$hyear, cl), mean)
+  R <- ym("sdd"); Mo <- ym("sdd_model")
+  an <- function(X) sweep(X, 2, colMeans(X, na.rm = TRUE))
+  Ra <- an(R); Ma <- an(Mo)
+  cc <- suppressWarnings(stats::cor(Ra, use = "pairwise.complete.obs"))
+  do.call(rbind, lapply(levels(cl), function(k) {
+    i <- which(cl == k); e <- a$sdd_model[i] - a$sdd[i]
+    others <- setdiff(levels(cl), k)
+    data.frame(melt_timing = k, n_pixel_years = length(i), mean_sdd = mean(a$sdd[i]),
+               mae_sdd = mean(abs(e)), bias_sdd = mean(e),
+               r_anomaly = suppressWarnings(stats::cor(Ra[, k], Ma[, k], use = "complete.obs")),
+               sd_year_anomaly = stats::sd(Ra[, k], na.rm = TRUE),
+               r_with_early = if (k == "early") NA else cc[k, "early"],
+               r_with_intermediate = if (k == "intermediate") NA else cc[k, "intermediate"],
+               r_with_late = if (k == "late") NA else cc[k, "late"])
+  }))
 }

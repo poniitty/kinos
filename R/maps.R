@@ -167,3 +167,82 @@ lowrank_fit <- function(Y, K) {
 clamp_metric <- function(P, v) {
   if (v == "sdd") pmin(pmax(P, 1), 367) else if (v == "onset") pmin(pmax(P, 1), 366) else pmin(pmax(P, 0), 366)
 }
+
+#' Trend maps from the annual maps, masked by snow persistence
+#'
+#' Per 30 m cell of the annual maps of [map_snow()]: the share of years in which the snow survived the
+#' summer, the persistence class (see [snow_trends()]), and the trends of melt-out, onset and snow-day
+#' sum (days per decade), each given only where the persistence class allows it.
+#'
+#' The survival share is mapped from the sampled pixels' own shares (combined series, same period) with
+#' a LightGBM model on the static predictors, as the annual melt-out maps smooth the day-367 values of
+#' surviving snow towards earlier dates and so under-represent survival. Melt-out trends of
+#' occasionally persistent cells treat mapped melt-out of day 366 or later as censored (Tobit).
+#'
+#' @param ls A landscape after [map_snow()].
+#' @param period `c(first, last)` hydrological years; default: all mapped years.
+#' @param chunk Approximate number of cells read at a time.
+#' @return The landscape, invisibly; `maps/trends_<first>_<last>.tif` with layers `persistence` (1
+#'   seasonal, 2 occasional, 3 frequent, 4 perennial), `survive_share`, `sdd_trend`, `onset_trend`,
+#'   `scd_trend`.
+#' @export
+map_trends <- function(ls, period = NULL, chunk = 50000L) {
+  check_landscape(ls)
+  if (!requireNamespace("lightgbm", quietly = TRUE)) stop("map_trends() needs the lightgbm package")
+  f <- function(v) lpath(ls, "maps", paste0(v, "_annual.tif"))
+  if (!all(file.exists(f(c("sdd", "onset", "scd"))))) stop("run map_snow() first")
+  R <- lapply(stats::setNames(c("sdd", "onset", "scd"), c("sdd", "onset", "scd")), function(v) terra::rast(f(v)))
+  yrs <- as.integer(names(R$sdd))
+  period <- period %||% range(yrs)
+  keep <- which(yrs >= period[1] & yrs <= period[2])
+  yrs <- yrs[keep]; R <- lapply(R, function(r) r[[keep]])
+  thr <- ls$settings$trends$persistence %||% c(frequent = 0.2, perennial = 0.8)
+  # survival share: mapped from the pixels' shares
+  mc <- ls$settings$maps
+  mp <- map_predictors(ls)
+  an <- read_annual(ls, if (identical(mc$series, "raw")) "recon" else "combined")
+  S_px <- annual_matrix(an[an$hyear %in% yrs, ], "sdd", yrs, mp$pixels$pix)
+  share_px <- colMeans(S_px >= 367, na.rm = TRUE)
+  k <- mp$ok_px & is.finite(share_px)
+  share <- rep(NA_real_, terra::ncell(R$sdd))
+  share[mp$cells] <- if (any(share_px[k] > 0)) {
+    pmin(pmax(stats::predict(map_model(mp$Xp[k, , drop = FALSE], share_px[k], mc$n_rounds, ls$settings$threads),
+                             mp$X[mp$cells, , drop = FALSE]), 0), 1)
+  } else 0
+  share[share < 0.5 / length(yrs)] <- 0                   # less than half a year: seasonal
+  nc <- terra::ncell(R$sdd)
+  out <- matrix(NA_real_, nc, 5, dimnames = list(NULL, c("persistence", "survive_share", "sdd_trend", "onset_trend",
+                                                          "scd_trend")))
+  ncl <- terra::ncol(R$sdd); nrw <- terra::nrow(R$sdd)
+  rows_per <- max(1L, floor(chunk / ncl))
+  n_tobit <- 0L
+  for (r0 in seq(1L, nrw, by = rows_per)) {
+    nr <- min(rows_per, nrw - r0 + 1L)
+    b <- (r0 - 1L) * ncl + seq_len(nr * ncl)
+    rd <- function(v) terra::values(R[[v]], row = r0, nrows = nr, mat = TRUE)
+    S <- t(rd("sdd"))
+    has <- colSums(!is.na(S)) >= 8 & !is.na(share[b])
+    if (!any(has)) next
+    S <- S[, has, drop = FALSE]; cells <- b[has]; loc <- which(has)
+    S[S >= 366] <- 367
+    cls <- persistence_class(share[cells], thr)
+    us <- trend_usable(cls)
+    tr_s <- ols_trend(S, yrs)$slope
+    occ <- which(cls == "occasional" & colSums(S >= 367, na.rm = TRUE) > 0)
+    if (length(occ)) { tr_s[occ] <- censored_trend(S[, occ, drop = FALSE], yrs, max_cens = 1)$slope; n_tobit <- n_tobit + length(occ) }
+    tr_o <- ols_trend(t(rd("onset")[loc, , drop = FALSE]), yrs)$slope
+    tr_c <- ols_trend(t(rd("scd")[loc, , drop = FALSE]), yrs)$slope
+    out[cells, ] <- cbind(as.integer(cls), share[cells], ifelse(us$sdd, 10 * tr_s, NA), ifelse(us$onset, 10 * tr_o, NA),
+                          ifelse(us$scd, 10 * tr_c, NA))
+  }
+  r <- terra::rast(R$sdd, nlyrs = ncol(out)); names(r) <- colnames(out)
+  terra::values(r) <- out
+  fo <- lpath(ls, "maps", sprintf("trends_%d_%d.tif", period[1], period[2]))
+  write_atomic(r, fo, function(x, ff) terra::writeRaster(x, ff, datatype = "FLT4S", overwrite = TRUE, filetype = "GTiff",
+                                                         gdal = c("COMPRESS=DEFLATE", "PREDICTOR=3")))
+  tab <- table(factor(out[, 1], 1:4, c("seasonal", "occasional", "frequent", "perennial")))
+  msg("Trend maps %d-%d: %s cells (%s); %d censored melt-out fits", period[1], period[2],
+      format(sum(tab), big.mark = ","), paste(sprintf("%s %.1f%%", names(tab), 100 * tab / max(sum(tab), 1)), collapse = ", "),
+      n_tobit)
+  invisible(ls)
+}

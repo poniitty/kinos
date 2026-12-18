@@ -134,14 +134,18 @@ kinos_defaults <- function() list(
     fixed = NULL,
     holdout_obs = 0.10,
     holdout_scenes = 0.10,
-    n_samples = 0,
+    n_samples = 0,                # e.g. 20: draws of the corrections for the uncertainty of the annual metrics
     melt_from_day = 182,
     melt_bound_max_shift = 20
   ),
   scene_qc = list(enabled = TRUE, z = 3, min_days = 5, min_scene_dev = 0.25, corroborate_days = 20,
                   min_influence = 0.5, max_per_year = 2),
   metrics = list(min_run_days = 10),
-  trends = list(periods = NULL),  # NULL = the full weather period and the Landsat period
+  trends = list(periods = NULL,  # NULL = the full weather period and the Landsat period
+                # persistence classes by the share of years the snow survives the summer:
+                # seasonal 0, occasionally persistent (0, frequent], frequently persistent (frequent, perennial),
+                # perennial >= perennial
+                persistence = c(frequent = 0.2, perennial = 0.8)),
   maps = list(metrics = c("sdd", "onset", "scd"),
               method = "per_year",          # "per_year" (one model per year) or "lowrank" (mean map + n_components patterns)
               n_components = 8,

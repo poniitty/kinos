@@ -2,8 +2,23 @@
 #'
 #' Least-squares trends (days per decade) per pixel, with standard errors that allow for lag-1
 #' autocorrelation of the residuals. Melt-out of snow that survives the summer is recorded as 367 (a
-#' ceiling); its trend is then a censored (Tobit) regression, and none is given where the snow survived
-#' in more than half of the years.
+#' ceiling).
+#'
+#' **Persistent snow.** Each pixel gets a persistence class from the share of years in the period in
+#' which its snow survived the summer (thresholds: setting `trends$persistence`):
+#'
+#' | Class | Snow survives in | Trends given |
+#' |---|---|---|
+#' | `seasonal` | no year | melt-out, onset, snow days |
+#' | `occasional` | up to 20 % | melt-out as a censored (Tobit) regression, onset, snow days, survival |
+#' | `frequent` | 20-80 % | snow days, survival |
+#' | `perennial` | 80 % or more | survival |
+#'
+#' A melt-out date that is missing in many years is no basis for a trend, and onset is then mostly the
+#' day the hydrological year begins; so those trends are left out (`NA`, with `_usable` FALSE) where
+#' the class says so. The survival trend is a logistic regression of the yearly survival (0/1) on the
+#' year, given as the change of the survival probability in percentage points per decade (average
+#' marginal effect) with its p-value.
 #'
 #' Series and default periods:
 #' * `model`: the model-only series over all hindcast years (consistent through time, not anchored to
@@ -16,8 +31,10 @@
 #' @param periods Optional named list of `c(first, last)` hydrological years per series, e.g.
 #'   `list(combined = c(1976, 2026))`; series not named keep their full period.
 #' @return The landscape, invisibly; `pixel_trends.csv` in its folder: one row per pixel, and per
-#'   series and metric the mean, the trend and its standard error (days per decade), for melt-out also
-#'   the method (`ols`, `censored`, `mostly survived`, `failed`).
+#'   series and metric the mean, the trend and its standard error (days per decade) and whether it is
+#'   usable for the pixel's persistence class, for melt-out also the method (`ols`, `censored`,
+#'   `persistent`, `failed`); per series the survival share, the persistence class and the survival
+#'   trend (`survive_<series>_trend`, percentage points per decade, and `_p`).
 #' @export
 snow_trends <- function(ls, periods = NULL) {
   check_landscape(ls)
@@ -28,23 +45,42 @@ snow_trends <- function(ls, periods = NULL) {
   out <- data.frame(pix = pixels$pix, x = pixels$x, y = pixels$y, lon = ll[, 1], lat = ll[, 2],
                     elev = pixels$elev, design_w = pixels$design_w)
   per_all <- utils::modifyList(lapply(src, function(d) range(d$hyear)), periods %||% list())
+  thr <- ls$settings$trends$persistence %||% c(frequent = 0.2, perennial = 0.8)
   for (pn in names(src)) {
     per <- per_all[[pn]]
     d <- src[[pn]]; d <- d[d$hyear >= per[1] & d$hyear <= per[2], ]
     yrs <- sort(unique(d$hyear))
-    for (v in c("sdd", "onset", "scd")) {
+    mat <- function(v) {
       M <- matrix(NA_real_, length(yrs), nrow(pixels))
       M[cbind(match(d$hyear, yrs), match(d$pix, pixels$pix))] <- if (v %in% c("sdd", "onset")) pmin(d[[v]], 367) else d[[v]]
-      tr <- if (v == "sdd") censored_trend(M, yrs) else ols_trend(M, yrs)
+      M
+    }
+    S <- mat("sdd")
+    share <- colMeans(S >= 367, na.rm = TRUE)
+    cls <- persistence_class(share, thr)
+    sv <- survival_trend(S >= 367, yrs, which(cls != "seasonal"))
+    out[[paste0("survive_", pn, "_share")]] <- share
+    out[[paste0("persistence_", pn)]] <- cls
+    out[[paste0("survive_", pn, "_trend")]] <- 100 * 10 * sv$ame
+    out[[paste0("survive_", pn, "_p")]] <- sv$p
+    usable <- trend_usable(cls)
+    for (v in c("sdd", "onset", "scd")) {
+      M <- if (v == "sdd") S else mat(v)
+      tr <- if (v == "sdd") censored_trend(M, yrs, max_cens = thr[["frequent"]]) else ols_trend(M, yrs)
       nm <- paste0(v, "_", pn)
-      out[[paste0(nm, "_mean")]]  <- colMeans(M, na.rm = TRUE)
-      out[[paste0(nm, "_trend")]] <- 10 * tr$slope
-      out[[paste0(nm, "_se")]]    <- 10 * tr$se
-      if (v == "sdd") out[[paste0(nm, "_method")]] <- tr$method
+      ok <- usable[[v]]
+      out[[paste0(nm, "_mean")]]   <- ifelse(ok, colMeans(M, na.rm = TRUE), NA_real_)
+      out[[paste0(nm, "_trend")]]  <- ifelse(ok, 10 * tr$slope, NA_real_)
+      out[[paste0(nm, "_se")]]     <- ifelse(ok, 10 * tr$se, NA_real_)
+      out[[paste0(nm, "_usable")]] <- ok
+      if (v == "sdd") out[[paste0(nm, "_method")]] <- ifelse(ok, tr$method, "persistent")
     }
     wm <- function(v) stats::weighted.mean(out[[v]], out$design_w, na.rm = TRUE)
     msg("%s %d-%d: mean trend melt-out %+.2f, onset %+.2f, snow days %+.2f d/decade", pn, min(yrs), max(yrs),
         wm(paste0("sdd_", pn, "_trend")), wm(paste0("onset_", pn, "_trend")), wm(paste0("scd_", pn, "_trend")))
+    tab <- table(cls)
+    if (any(cls != "seasonal"))
+      msg("  persistence: %s", paste(sprintf("%s %d", names(tab), as.integer(tab)), collapse = ", "))
   }
   utils::write.csv(out, lpath(ls, "pixel_trends.csv"), row.names = FALSE)
   invisible(mark_done(ls, "trends", periods = per_all))
@@ -79,7 +115,7 @@ censored_trend <- function(M, t, ceiling = 367, max_cens = 0.5) {
   method <- ifelse(is.na(slope), NA_character_, "ols")
   cen <- colSums(M >= ceiling, na.rm = TRUE); n <- colSums(!is.na(M))
   for (j in which(cen > 0)) {
-    if (cen[j] / n[j] > max_cens) { slope[j] <- NA; se[j] <- NA; method[j] <- "mostly survived"; next }
+    if (cen[j] / n[j] > max_cens) { slope[j] <- NA; se[j] <- NA; method[j] <- "persistent"; next }
     y <- M[, j]; ok <- !is.na(y)
     f <- tryCatch(suppressWarnings(survival::survreg(survival::Surv(y[ok], y[ok] < ceiling) ~ t[ok], dist = "gaussian",
                                                      control = survival::survreg.control(maxiter = 50))),
@@ -92,4 +128,45 @@ censored_trend <- function(M, t, ceiling = 367, max_cens = 0.5) {
     slope[j] <- b; se[j] <- sqrt(v); method[j] <- "censored"
   }
   list(slope = slope, se = se, method = method, censored_share = cen / pmax(n, 1))
+}
+
+# persistence class from the share of years the snow survived
+persistence_class <- function(share, thr) {
+  factor(ifelse(is.na(share), NA,
+         ifelse(share <= 0, "seasonal",
+         ifelse(share <= thr[["frequent"]], "occasional",
+         ifelse(share < thr[["perennial"]], "frequent", "perennial")))),
+         levels = c("seasonal", "occasional", "frequent", "perennial"))
+}
+
+# which trends are given for each persistence class
+trend_usable <- function(cls) {
+  cl <- as.character(cls)
+  list(sdd = cl %in% c("seasonal", "occasional"),
+       onset = cl %in% c("seasonal", "occasional"),
+       scd = cl %in% c("seasonal", "occasional", "frequent"))
+}
+
+# Logistic trend of survival (0/1 matrix [years x units]) for the units in idx: the average marginal
+# effect on the survival probability per year and the Wald p-value of the slope. Units where the snow
+# survived in every year or in none get 0 and p = NA; a separated fit gets NA.
+survival_trend <- function(Z, t, idx) {
+  ame <- rep(NA_real_, ncol(Z)); p <- ame
+  ame[setdiff(seq_len(ncol(Z)), idx)] <- 0
+  tc <- (t - mean(t)) / 10
+  for (j in idx) {
+    z <- Z[, j]; ok <- !is.na(z)
+    if (sum(ok) < 8) next
+    if (all(z[ok]) || !any(z[ok])) { ame[j] <- 0; next }
+    f <- tryCatch(suppressWarnings(stats::glm.fit(cbind(1, tc[ok]), as.numeric(z[ok]), family = stats::binomial())),
+                  error = function(e) NULL)
+    if (is.null(f) || !f$converged || f$boundary) next
+    b <- f$coefficients[2]
+    V <- tryCatch(chol2inv(f$qr$qr[1:2, 1:2, drop = FALSE]), error = function(e) NULL)
+    if (is.null(V) || !is.finite(b) || abs(b) > 10) next
+    pr <- f$fitted.values
+    ame[j] <- b * mean(pr * (1 - pr)) / 10
+    p[j] <- 2 * stats::pnorm(-abs(b / sqrt(V[2, 2])))
+  }
+  list(ame = ame, p = p)
 }

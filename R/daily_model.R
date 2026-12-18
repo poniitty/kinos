@@ -20,6 +20,13 @@
 #' metrics is kept as an uncertainty estimate (`annual_model_folds.csv`; K times the prediction time).
 #'
 #' @param ls A landscape after [prepare_observations()] and [prepare_weather()].
+#' **Skill.** The out-of-fold predictions are scored against a baseline that knows the pixel's normal
+#' season but not the weather: its mean snow probability in that calendar month in the training years.
+#' The skill score `1 - Brier / Brier(baseline)` is 0 for no improvement over the normal season and 1 for
+#' a perfect prediction. `model/cv.csv` gives it per year block; `model/skill.csv` per season (onset season:
+#' the first four months of the hydrological year; melt season: months 7-11) and per melt-timing class of
+#' the pixels (terciles of the long-term snow-cover duration: early, intermediate, late).
+#'
 #' @return The landscape, invisibly. In its folder: `annual_model.csv` (model-only melt-out, onset and
 #'   snow-day sum per pixel and year, all hindcast years), `curves/` (model curves of the years with
 #'   observations, for [reconstruct_snow()]), `model/` (the models, their cross-validation skill
@@ -92,19 +99,36 @@ fit_snow_model <- function(ls) {
   }
   msg("Boosting rounds: %d (minimum of the mean validation curve)", n_rounds)
 
-  # out-of-fold skill at the observations
-  cv <- do.call(rbind, lapply(seq_len(K), function(f) {
+  # out-of-fold skill at the observations, against a baseline: the pixel's mean snow probability in that
+  # calendar month in the training years (its climatology)
+  oof_p <- rep(NA_real_, nrow(obs)); oof_p0 <- oof_p
+  for (f in seq_len(K)) {
     te <- which(obs$fold == f)
     bk <- list(pb = pixel_bucket(W$raw$snowf, W$raw$pdd, pixels$band, fold_bk[[f]]$m, fold_bk[[f]]$f))
-    p <- stats::predict(fold_models[[f]], as.matrix(fold_X(bk, fold_clim[[f]])[te, , drop = FALSE]), num_iteration = n_rounds)
-    data.frame(fold = f, years = paste(years[fold_of_year == f], collapse = " "), n = length(te),
-               brier = sum(obs$w[te] * (p - obs$y[te])^2) / sum(obs$w[te]),
-               accuracy = sum(obs$w[te] * ((p >= 0.5) == (obs$y[te] >= 0.5))) / sum(obs$w[te]))
-  }))
-  cv <- rbind(cv, data.frame(fold = NA, years = "all", n = sum(cv$n), brier = stats::weighted.mean(cv$brier, cv$n),
-                             accuracy = stats::weighted.mean(cv$accuracy, cv$n)))
+    Xte <- as.matrix(fold_X(bk, fold_clim[[f]])[te, , drop = FALSE])
+    oof_p[te] <- stats::predict(fold_models[[f]], Xte, num_iteration = n_rounds)
+    oof_p0[te] <- Xte[cbind(seq_along(te), match(sprintf("clim_%02d", obs$month[te]), colnames(Xte)))]
+  }
+  cv <- skill_table(obs, oof_p, oof_p0, list(fold = obs$fold))
+  cv$years <- vapply(cv$fold, function(f) paste(years[fold_of_year == f], collapse = " "), "")
+  all <- skill_table(obs, oof_p, oof_p0, list(fold = rep(0L, nrow(obs))))
+  all$fold <- NA_integer_; all$years <- "all"
+  cv <- rbind(cv, all)[, c("fold", "years", "n", "brier", "brier_base", "skill", "accuracy")]
   utils::write.csv(cv, lpath(ls, "model", "cv.csv"), row.names = FALSE)
-  msg("Out-of-fold skill: Brier %.4f, accuracy %.3f", cv$brier[nrow(cv)], cv$accuracy[nrow(cv)])
+  # by season and by melt timing of the pixels (terciles of the long-term snow-cover duration)
+  hm <- (obs$month - ssn$start) %% 12L + 1L
+  season <- ifelse(hm <= 4, "onset season", ifelse(hm >= 7 & hm <= 11, "melt season", "other"))
+  timing <- melt_timing_class(pixels)[obs$pix]
+  sk <- rbind(skill_table(obs, oof_p, oof_p0, list(season = rep("all", nrow(obs)), melt_timing = timing)),
+              skill_table(obs, oof_p, oof_p0, list(season = season, melt_timing = timing)),
+              skill_table(obs, oof_p, oof_p0, list(season = season, melt_timing = rep("all", nrow(obs)))),
+              skill_table(obs, oof_p, oof_p0, list(season = rep("all", nrow(obs)), melt_timing = rep("all", nrow(obs)))))
+  sk <- sk[sk$season != "other", ]
+  utils::write.csv(sk, lpath(ls, "model", "skill.csv"), row.names = FALSE)
+  msg("Out-of-fold skill: Brier %.4f (baseline %.4f, skill score %.2f), accuracy %.3f", all$brier, all$brier_base,
+      all$skill, all$accuracy)
+  ms <- sk[sk$season == "melt season" & sk$melt_timing != "all", ]
+  if (nrow(ms)) msg("  melt season, skill score: %s", paste(sprintf("%s %.2f", ms$melt_timing, ms$skill), collapse = ", "))
 
   # ---- full model: all years
   bk_full <- bucket_for(seq_len(nY))
@@ -262,4 +286,22 @@ removed_scenes <- function(ls) {
   if (!file.exists(f)) return(integer(0))
   x <- read_csv_any(f)
   if (!nrow(x)) integer(0) else unique(as.integer(x$scene))
+}
+
+# Weighted Brier score of the predictions p and of the baseline p0, the skill score 1 - B / B0 and the
+# accuracy, per group (a named list of grouping vectors)
+skill_table <- function(obs, p, p0, by) {
+  ok <- !is.na(p) & !is.na(p0)
+  d <- data.frame(by, w = obs$w, e = obs$w * (p - obs$y)^2, e0 = obs$w * (p0 - obs$y)^2,
+                  hit = obs$w * ((p >= 0.5) == (obs$y >= 0.5)), n = 1)[ok, ]
+  a <- stats::aggregate(d[c("w", "e", "e0", "hit", "n")], d[names(by)], sum)
+  data.frame(a[names(by)], n = a$n, brier = a$e / a$w, brier_base = a$e0 / a$w, skill = 1 - a$e / a$e0,
+             accuracy = a$hit / a$w)
+}
+
+# Melt-timing class of the pixels: terciles of snowman's long-term snow-cover duration
+melt_timing_class <- function(pixels) {
+  q <- stats::quantile(pixels$scd, c(1, 2) / 3, na.rm = TRUE)
+  factor(ifelse(pixels$scd <= q[1], "early", ifelse(pixels$scd <= q[2], "intermediate", "late")),
+         levels = c("early", "intermediate", "late"))
 }

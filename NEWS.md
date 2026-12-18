@@ -1,5 +1,21 @@
 # kinos (development version)
 
+* Skill against a baseline: `model/cv.csv` now gives the Brier score of the out-of-fold model, that
+  of each pixel's normal season (its monthly climatology from the training years) and the skill score
+  1 - B / B0; `model/skill.csv` by season (onset, melt) and by melt timing of the pixels (terciles of
+  the snowman snow-cover duration). `reconstruct_snow()` writes `model/skill_melt_timing.csv`: model
+  melt-out error against the reconstruction per melt-timing class, and how the classes co-vary.
+* Persistent snow: persistence classes (seasonal, occasional, frequent, perennial; thresholds in
+  `trends$persistence`) in `snow_trends()`, which gives only the trends each class supports and a
+  logistic survival trend for all non-seasonal pixels. New `map_trends()`: trend maps from the annual
+  maps, masked by the same classes.
+* Optional uncertainty of the reconstruction (`assim$n_samples`): standard deviations of the annual
+  metrics from draws of the corrections.
+* Driver analyses on a new internal engine that reruns the fitted daily model with any daily weather
+  (the basis of later projections): `snow_sensitivity()` (response to +1 C spring-summer warmth and
+  +10 % accumulation-season precipitation, control index), `attribute_trends()` (runs with the
+  temperature and the precipitation trend removed), and `annual_drivers()` (per-pixel censored
+  regression of melt-out on winter snowfall and spring warmth, pooled by empirical Bayes).
 * `check_geolocation()` rewritten to keep every scene that is not clearly wrong, whatever its tier:
   each scene is correlated with its same-season Tier 1 reference over shifts of up to
   `max_search_px` (12) pixels. Scenes in place pass (shifts up to `max_shift` = 3 px are registered);

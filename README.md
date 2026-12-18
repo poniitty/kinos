@@ -78,25 +78,46 @@ ls <- fit_snow_model(ls)          # 6. daily model, cross-fitted by year blocks;
 ls <- reconstruct_snow(ls)        # 7. corrections towards each year's images
 ls <- snow_trends(ls)             # 8. per-pixel trends
 ls <- map_snow(ls)                # 9. annual maps of the landscape
+ls <- map_trends(ls, c(1976, 2026)) # 10. trend maps, masked by snow persistence
 
-# or all at once; finished steps are skipped
+# or steps 3-9 at once; finished steps are skipped
 ls <- run_kinos(ls)
+
+# driver analyses (optional; each reruns the fitted model with modified weather)
+se <- snow_sensitivity(ls, dT = 1, dP = 0.10)         # response to warmth and to snowfall, control index
+at <- attribute_trends(ls, period = c(1976, 2026))    # trends due to warming / precipitation change
+ad <- annual_drivers(ls)                              # model-free cross-check: melt-out ~ snowfall + warmth
 ```
 
 | Output (in `<site>/kinos/`) | Contents | Read with |
 |---|---|---|
 | `geolocation.csv` | Per scene: correlation with its place, decision, registered shift | `read_geolocation()` |
 | `pixels.rds` | Sampled pixels, their context, cluster and design weight | `read_pixels()` |
-| `model/cv.csv` | Out-of-fold skill of the daily model per year block | `read.csv()` |
+| `model/cv.csv` | Out-of-fold Brier score, baseline and skill score per year block | `read.csv()` |
+| `model/skill.csv` | Skill by season and by melt timing (early / intermediate / late pixels) | `read.csv()` |
+| `model/skill_melt_timing.csv` | Model melt-out error and year-to-year co-variation by melt timing | `read.csv()` |
 | `annual_model.csv.gz` | Model-only melt-out, onset and snow days, all years | `read_annual(ls, "model")` |
 | `annual_recon.csv.gz` | Image-anchored values, years with observations | `read_annual(ls, "recon")` |
 | (combined) | Reconstruction, extended back with the offset-adjusted model | `read_annual(ls)` |
-| `pixel_trends.csv` | Per pixel: mean, trend and its SE per metric and series | `read.csv()` |
+| `pixel_trends.csv` | Per pixel: mean, trend and SE per metric and series; persistence class, survival trend | `read.csv()` |
 | `maps/<metric>_annual.tif` | One layer per hydrological year | `terra::rast()` |
+| `maps/trends_<first>_<last>.tif` | Persistence class, survival share and trends, masked by class | `terra::rast()` |
+| `drivers/*.csv` | Sensitivity, trend attribution, annual drivers per pixel | `read.csv()` |
 
 Hydrological years start on 1 September by default and are named by the year they end in. The start
 is detected from the snow climatology, or set in the settings. Melt-out and onset are days of the
 hydrological year; 367 means the snow survived the summer. `kinos_settings()` lists every setting.
+
+**Persistent snow.** Where snow survives the summer in some years, melt-out has no date in those
+years. Each pixel therefore gets a persistence class from the share of such years: seasonal (none),
+occasional (up to 20 %), frequent (20-80 %), perennial (80 % or more). Melt-out trends are censored
+regressions for occasional pixels and are not given for frequent and perennial ones; onset trends
+follow melt-out, snow-day trends are kept for frequent pixels; all non-seasonal pixels get a trend of
+the survival probability (percentage points per decade).
+
+**Uncertainty.** `kinos_settings(assim = list(n_samples = 20))` draws the corrections of the
+reconstruction 20 times from their approximate posterior and adds the standard deviations of
+melt-out, onset and snow days per pixel and year (`sdd_sd`, ...). It costs roughly 20 final fits.
 
 ## Scene geolocation
 
