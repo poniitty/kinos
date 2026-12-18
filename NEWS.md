@@ -9,7 +9,8 @@
   at the sampled lattice for the references and per scene for the shift search, so memory no longer
   grows with the number of shifts. A scene fails only with a large clear area (`min_clear`): in mostly
   cloudy scenes the few clear pixels say little. Adventdalen (Svalbard, half Tier 2): 16 of 1076
-  scenes fail (304 with the old peak test), all of them visibly another place or garbled.
+  scenes fail (304 with the old peak test), all of them visibly another place or garbled;
+  Kilpisjarvi: 64 of 1176 (153 before), and 25 scenes registered (12 displaced by 5-11 px).
 * The snowpix steps as functions: `sample_pixels()`, `prepare_observations()`, `prepare_weather()`,
   `fit_snow_model()`, `reconstruct_snow()`, `snow_trends()`, `map_snow()`, `read_annual()`, and
   `run_kinos()` for all of them (finished steps are skipped).
