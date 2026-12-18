@@ -1,0 +1,265 @@
+#' Fit the daily snow model and hindcast
+#'
+#' One LightGBM model for all sampled pixels predicts the daily snow probability from the weather
+#' memories at the pixel's elevation band, a pixel-calibrated degree-day snowpack, the pixel's static
+#' context and its seasonal snow pattern in other years (monthly climatology), with monotone
+#' constraints (more snow memory = more snow, more degree days = less snow).
+#'
+#' **Cross-fitting.** The years with observations are split into `n_folds` interleaved year blocks.
+#' Each year is predicted by the model of the fold that never saw it; these model curves are what
+#' [reconstruct_snow()] anchors to the observations, and their skill on the left-out years is an
+#' honest estimate. Everything learned from the observations is learned within the fold: the
+#' pixel snowpack parameters (accumulation multiplier and melt factor, from the training years only)
+#' and the pixel climatology (training years only; for a training row, also without its own year).
+#' The number of boosting rounds is the minimum of the mean cross-validation curve of the folds
+#' (one value shared by all folds, as in `lightgbm::lgb.cv()`).
+#'
+#' **Hindcast.** Years without observations (before the images, or gaps) are predicted by the model
+#' trained on all years, with the climatology and snowpack parameters of all years. With the setting
+#' `fold_spread = TRUE` every fold model also predicts every year, and the spread of their annual
+#' metrics is kept as an uncertainty estimate (`annual_model_folds.csv`; K times the prediction time).
+#'
+#' @param ls A landscape after [prepare_observations()] and [prepare_weather()].
+#' @return The landscape, invisibly. In its folder: `annual_model.csv` (model-only melt-out, onset and
+#'   snow-day sum per pixel and year, all hindcast years), `curves/` (model curves of the years with
+#'   observations, for [reconstruct_snow()]), `model/` (the models, their cross-validation skill
+#'   `cv.csv` and what a projection with other weather needs).
+#' @export
+fit_snow_model <- function(ls) {
+  check_landscape(ls)
+  if (!requireNamespace("lightgbm", quietly = TRUE)) stop("fit_snow_model() needs the lightgbm package")
+  s <- ls$settings; sm <- s$model; sw <- s$weather
+  set.seed(s$seed)
+  ssn <- season_of(ls)
+  pixels <- read_pixels(ls)
+  obs <- readRDS(lpath(ls, "obs.rds"))
+  W <- readRDS(lpath(ls, "features.rds"))
+  removed <- removed_scenes(ls)
+  if (length(removed)) obs <- obs[!obs$scene %in% removed, ]
+  n_pix <- nrow(pixels)
+  obs <- obs[obs$date %in% W$dates, ]
+  obs$day <- match(obs$date, W$dates)
+  years <- sort(unique(obs$hyear))
+  nY <- length(years)
+  obs$yi <- match(obs$hyear, years)
+  K <- min(sm$n_folds, nY)
+  fold_of_year <- (seq_len(nY) - 1L) %% K + 1L
+  obs$fold <- fold_of_year[obs$yi]
+  dir.create(lpath(ls, "model"), showWarnings = FALSE)
+  dir.create(lpath(ls, "curves"), showWarnings = FALSE)
+  msg("%s: %d pixels, %d observations in %d years, %d folds", ls$site_name, n_pix, nrow(obs), nY, K)
+
+  # ---- pixel snowpacks: squared errors of every parameter pair, summed per pixel and year (one pass)
+  start <- match(hydro_start(min(years) - 1L, ssn$start), W$dates)
+  if (is.na(start)) start <- 1L
+  msg("Pixel snowpacks: %d parameter pairs", length(sw$bucket_m_grid) * length(sw$bucket_f_grid))
+  BB <- bucket_errors(W$raw$snowf, W$raw$pdd, pixels$band, obs, sw$bucket_m_grid, sw$bucket_f_grid, start, nY)
+  bucket_for <- function(yy) {          # parameters from the years yy, and the snowpack series
+    par <- bucket_choose(BB, yy, n_pix)
+    list(par = par, pb = pixel_bucket(W$raw$snowf, W$raw$pdd, pixels$band, par$m, par$f))
+  }
+
+  # ---- features
+  base <- feature_base(W, pixels, obs$pix, obs$day)
+  fn <- c(colnames(base), "pix_bucket", sprintf("clim_%02d", 1:12))
+  params <- utils::modifyList(sm$lgb_params, list(num_threads = s$threads, seed = s$seed,
+    monotone_constraints = monotone_vector(fn), monotone_constraints_method = "intermediate"))
+  dset <- function(X, rows) lightgbm::lgb.Dataset(X[rows, , drop = FALSE], label = obs$y[rows], weight = obs$w[rows],
+                                                 categorical_feature = "esalc", free_raw_data = FALSE)
+  fold_X <- function(bk, clim) cbind(base, pix_bucket = bk$pb[cbind(obs$day, obs$pix)], clim(obs$pix, obs$yi))
+
+  # ---- folds: model, its validation curve on the left-out years
+  fold_models <- vector("list", K); fold_bk <- vector("list", K); fold_clim <- vector("list", K); curves_cv <- list()
+  for (f in seq_len(K)) {
+    tr <- which(obs$fold != f); te <- which(obs$fold == f)
+    bk <- bucket_for(which(fold_of_year != f))
+    clim <- make_climatology(obs[tr, ], n_pix, nY)
+    X <- fold_X(bk, clim)
+    dtr <- dset(X, tr)
+    dva <- lightgbm::lgb.Dataset.create.valid(dtr, X[te, , drop = FALSE], label = obs$y[te], weight = obs$w[te])
+    m <- lightgbm::lgb.train(params, dtr, nrounds = sm$max_rounds, valids = list(val = dva),
+                             early_stopping_rounds = sm$early_stop, verbose = -1)
+    curves_cv[[f]] <- unlist(m$record_evals$val[[1]]$eval)
+    fold_models[[f]] <- m; fold_bk[[f]] <- bk$par; fold_clim[[f]] <- clim
+    msg("  fold %d/%d: best round %d", f, K, m$best_iter)
+    rm(X, dtr, dva); invisible(gc())
+  }
+  L <- min(lengths(curves_cv))
+  mean_curve <- Reduce(`+`, lapply(curves_cv, `[`, seq_len(L))) / K
+  n_rounds <- max(50L, which.min(mean_curve))
+  for (f in seq_len(K)) if (fold_models[[f]]$current_iter() < n_rounds) {   # (not expected: L >= n_rounds)
+    stop("fold model shorter than the chosen number of rounds")
+  }
+  msg("Boosting rounds: %d (minimum of the mean validation curve)", n_rounds)
+
+  # out-of-fold skill at the observations
+  cv <- do.call(rbind, lapply(seq_len(K), function(f) {
+    te <- which(obs$fold == f)
+    bk <- list(pb = pixel_bucket(W$raw$snowf, W$raw$pdd, pixels$band, fold_bk[[f]]$m, fold_bk[[f]]$f))
+    p <- stats::predict(fold_models[[f]], as.matrix(fold_X(bk, fold_clim[[f]])[te, , drop = FALSE]), num_iteration = n_rounds)
+    data.frame(fold = f, years = paste(years[fold_of_year == f], collapse = " "), n = length(te),
+               brier = sum(obs$w[te] * (p - obs$y[te])^2) / sum(obs$w[te]),
+               accuracy = sum(obs$w[te] * ((p >= 0.5) == (obs$y[te] >= 0.5))) / sum(obs$w[te]))
+  }))
+  cv <- rbind(cv, data.frame(fold = NA, years = "all", n = sum(cv$n), brier = stats::weighted.mean(cv$brier, cv$n),
+                             accuracy = stats::weighted.mean(cv$accuracy, cv$n)))
+  utils::write.csv(cv, lpath(ls, "model", "cv.csv"), row.names = FALSE)
+  msg("Out-of-fold skill: Brier %.4f, accuracy %.3f", cv$brier[nrow(cv)], cv$accuracy[nrow(cv)])
+
+  # ---- full model: all years
+  bk_full <- bucket_for(seq_len(nY))
+  clim_full <- make_climatology(obs, n_pix, nY)
+  X <- fold_X(bk_full, clim_full)
+  full_model <- lightgbm::lgb.train(params, dset(X, seq_len(nrow(obs))), nrounds = round(n_rounds * 1.1), verbose = -1)
+  rm(X, base); invisible(gc())
+
+  # ---- save the models and what a projection needs
+  for (f in seq_len(K)) lightgbm::lgb.save(fold_models[[f]], lpath(ls, "model", sprintf("gbm_fold%d.txt", f)), num_iteration = n_rounds)
+  lightgbm::lgb.save(full_model, lpath(ls, "model", "gbm_full.txt"))
+  strip_clim <- function(cl) { e <- environment(cl); rm(list = intersect("obs", ls(e)), envir = e); cl }
+  saveRDS(list(years = years, fold_of_year = fold_of_year, n_rounds = n_rounds, features = fn,
+               clim_full = strip_clim(clim_full), clim_folds = lapply(fold_clim, strip_clim),
+               bucket_full = bk_full$par, bucket_folds = fold_bk, bands = W$bands, z_ref = W$z_ref, lat = W$lat,
+               weather_daily = W$daily, hydro_start_month = ssn$start, weather_settings = sw),
+          lpath(ls, "model", "kit.rds"))
+
+  # ---- model curves and model-only annual metrics
+  hy <- seq(W$years[1], W$years[2])
+  am <- function(E) annual_metrics(stats::plogis(E), s$metrics$min_run_days, start_month = ssn$start,
+                                   seasonal = ssn$regime != "aseasonal")
+  ann <- list(); spread <- list()
+  for (f in seq_len(K)) {
+    pb <- pixel_bucket(W$raw$snowf, W$raw$pdd, pixels$band, fold_bk[[f]]$m, fold_bk[[f]]$f)
+    own <- years[fold_of_year == f]
+    yy <- if (isTRUE(sm$fold_spread)) hy else own
+    for (y in yy) {
+      yi <- if (y %in% own) match(y, years) else NA_integer_
+      E <- model_curve_year(y, W, pixels, fold_clim[[f]], pb, fold_models[[f]], ssn$start, yi, n_rounds)
+      a <- am(E)
+      if (y %in% own) {
+        saveRDS(matrix(as.integer(round(100 * E)), nrow(E)), lpath(ls, "curves", sprintf("curve_%d.rds", y)))
+        ann[[as.character(y)]] <- data.frame(pix = pixels$pix, hyear = y, a[, c("sdd", "onset", "scd")])
+      }
+      if (isTRUE(sm$fold_spread)) spread[[paste(f, y)]] <- data.frame(fold = f, pix = pixels$pix, hyear = y, a[, c("sdd", "onset", "scd")])
+    }
+    msg("  fold %d/%d: curves of %d year(s)", f, K, length(yy))
+  }
+  rest <- setdiff(hy, years)
+  for (y in rest) {
+    E <- model_curve_year(y, W, pixels, clim_full, bk_full$pb, full_model, ssn$start, NA_integer_, NULL)
+    ann[[as.character(y)]] <- data.frame(pix = pixels$pix, hyear = y, am(E)[, c("sdd", "onset", "scd")])
+  }
+  msg("  full model: %d year(s) without observations", length(rest))
+  ann <- do.call(rbind, ann); ann <- ann[order(ann$hyear, ann$pix), ]
+  write_csv_gz(ann, lpath(ls, "annual_model.csv.gz"))
+  if (length(spread)) write_csv_gz(do.call(rbind, spread), lpath(ls, "annual_model_folds.csv.gz"))
+  invisible(mark_done(ls, "model", n_rounds = n_rounds, brier = cv$brier[nrow(cv)], years = range(hy)))
+}
+
+# ---- pixel-calibrated degree-day snowpack -------------------------------------------------------------
+#   swe_i(t) = max(0, swe_i(t-1) + m_i * snowfall(t, band_i) - f_i * PDD(t, band_i))
+# m_i (accumulation: drift-fed snowbeds > 1, scoured ridges < 1) and f_i (melt factor) are chosen per
+# pixel from a grid so that 1 - exp(-swe / 10) best matches the pixel's snow labels (weighted Brier score)
+pixel_bucket <- function(snowf, pdd, band, m, f) {
+  out <- matrix(0L, nrow(snowf), length(band)); s <- numeric(length(band))
+  for (t in seq_len(nrow(snowf))) {
+    s <- pmin(pmax(0, s + m * snowf[t, band] - f * pdd[t, band]), 20000)
+    out[t, ] <- as.integer(round(s))
+  }
+  out
+}
+
+# weighted squared errors of every parameter pair, summed per (pixel, year): one pass over the days.
+# Returns list(E = [(yi - 1) * n_pix + pix, pair], N = counts, combos)
+bucket_errors <- function(snowf, pdd, band, obs, m_grid, f_grid, start_day, nY) {
+  combos <- expand.grid(m = m_grid, f = f_grid)
+  n_pix <- length(band); nC <- nrow(combos)
+  S <- matrix(0, n_pix, nC)
+  M <- matrix(combos$m, n_pix, nC, byrow = TRUE); Fm <- matrix(combos$f, n_pix, nC, byrow = TRUE)
+  E <- matrix(0, n_pix * nY, nC)
+  by_day <- split(seq_len(nrow(obs)), obs$day)
+  for (t in start_day:max(obs$day)) {
+    S[] <- pmin(pmax(S + M * snowf[t, band] - Fm * pdd[t, band], 0), 20000)
+    r <- by_day[[as.character(t)]]
+    if (!is.null(r)) {
+      p <- 1 - exp(-S[obs$pix[r], , drop = FALSE] / 10)
+      g <- rowsum(obs$w[r] * (p - obs$y[r])^2, (obs$yi[r] - 1L) * n_pix + obs$pix[r])
+      idx <- as.integer(rownames(g))
+      E[idx, ] <- E[idx, ] + g
+    }
+  }
+  list(E = E, combos = combos, n_pix = n_pix)
+}
+bucket_choose <- function(BB, yy, n_pix) {
+  rows <- as.vector(outer(seq_len(n_pix), (yy - 1L) * n_pix, "+"))
+  B <- rowsum(BB$E[rows, , drop = FALSE], rep(seq_len(n_pix), length(yy)), reorder = TRUE)
+  best <- max.col(-B, ties.method = "first")
+  data.frame(m = BB$combos$m[best], f = BB$combos$f[best])
+}
+
+# ---- pixel climatology: mean observed snow probability per calendar month, from the years in obs other
+# than the one predicted, shrunk towards the landscape mean. Returns clim(pix, yi) (yi NA: all years)
+make_climatology <- function(obs, n_pix, nY, prior_n = 2) {
+  S <- matrix(0, n_pix, 12); N <- S
+  k1 <- (obs$month - 1L) * n_pix + obs$pix
+  s <- rowsum(obs$y, k1); S[as.integer(rownames(s))] <- s
+  s <- rowsum(rep(1, nrow(obs)), k1); N[as.integer(rownames(s))] <- s
+  Lm0 <- colSums(S) / pmax(colSums(N), 1); Lm0[colSums(N) == 0] <- mean(obs$y)
+  Spy <- matrix(0, n_pix * nY, 12); Npy <- Spy
+  k2 <- (obs$month - 1L) * (n_pix * nY) + (obs$pix - 1L) * nY + obs$yi
+  s <- rowsum(obs$y, k2); Spy[as.integer(rownames(s))] <- s
+  s <- rowsum(rep(1, nrow(obs)), k2); Npy[as.integer(rownames(s))] <- s
+  rm(k1, k2, s)
+  Lm <- function(n) matrix(Lm0, n, 12, byrow = TRUE)
+  function(pix, yi) {
+    out <- (S[pix, , drop = FALSE] + prior_n * Lm(length(pix))) / (N[pix, , drop = FALSE] + prior_n)
+    has <- !is.na(yi)
+    if (any(has)) {
+      key <- (pix[has] - 1L) * nY + yi[has]
+      out[has, ] <- (S[pix[has], , drop = FALSE] - Spy[key, , drop = FALSE] + prior_n * Lm(sum(has))) /
+        (N[pix[has], , drop = FALSE] - Npy[key, , drop = FALSE] + prior_n)
+    }
+    colnames(out) <- sprintf("clim_%02d", 1:12)
+    out
+  }
+}
+
+static_cols <- c("elev", "slope", "northness", "eastness", "rad_may", "tpi_s", "tpi_l", "scd", "esalc", "x_rel", "y_rel")
+
+# features that do not depend on the fold: weather at the pixel's band, season, static context
+feature_base <- function(W, pixels, pix, day) {
+  ix <- cbind(day, pixels$band[pix])
+  X <- vapply(W$band, function(m) m[ix], numeric(length(pix)))
+  if (!is.matrix(X)) X <- matrix(X, nrow = 1, dimnames = list(NULL, names(W$band)))
+  cbind(X, as.matrix(W$common[day, , drop = FALSE]), as.matrix(pixels[pix, static_cols, drop = FALSE]))
+}
+
+# logit of the daily model curve of one hydrological year [n_pix x 366] (NA on day 366 of short years)
+model_curve_year <- function(y, W, pixels, clim, pb, model, start_month, yi, n_rounds) {
+  n_pix <- nrow(pixels)
+  dd <- seq(hydro_start(y, start_month), hydro_start(y + 1L, start_month) - 1, by = "day")
+  nd <- length(dd)
+  pix <- rep(seq_len(n_pix), times = nd)
+  day <- rep(match(dd, W$dates), each = n_pix)
+  X <- cbind(feature_base(W, pixels, pix, day), pix_bucket = pb[cbind(day, pix)], clim(pix, rep(yi, length(pix))))
+  p <- if (is.null(n_rounds)) stats::predict(model, X) else stats::predict(model, X, num_iteration = n_rounds)
+  E <- matrix(NA_real_, n_pix, 366)
+  E[, seq_len(nd)] <- matrix(stats::qlogis(pmin(pmax(p, 1e-4), 1 - 1e-4)), n_pix, nd)
+  E
+}
+
+# monotone constraints: +1 snow increases with, -1 decreases with, 0 free
+monotone_vector <- function(fn) {
+  m <- integer(length(fn))
+  m[grepl("^snow_m|^bucket|^pix_bucket|^snow_d3", fn)] <- 1L
+  m[grepl("^pdd_m|^radpdd_m|^T_d1|^T_m3", fn)] <- -1L
+  m
+}
+
+# scenes removed by the scene QC of reconstruct_snow()
+removed_scenes <- function(ls) {
+  f <- lpath(ls, "scenes_removed.csv")
+  if (!file.exists(f)) return(integer(0))
+  x <- read_csv_any(f)
+  if (!nrow(x)) integer(0) else unique(as.integer(x$scene))
+}

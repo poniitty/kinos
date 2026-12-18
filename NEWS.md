@@ -1,5 +1,26 @@
 # kinos (development version)
 
+* The snowpix steps as functions: `sample_pixels()`, `prepare_observations()`, `prepare_weather()`,
+  `fit_snow_model()`, `reconstruct_snow()`, `snow_trends()`, `map_snow()`, `read_annual()`, and
+  `run_kinos()` for all of them (finished steps are skipped).
+* `prepare_observations()` leaves out scenes that fail `check_geolocation()` and reads shifted scenes
+  from their shifted pixels; optional down-weighting of weakly placed scenes (`peak_weight`).
+* Leak-free cross-fitting in `fit_snow_model()`: pixel snowpack parameters and the pixel climatology
+  are learned from the training years of each fold only (the snowpack errors are accumulated per year
+  in one pass, so this costs no extra pass); the number of boosting rounds is the minimum of the mean
+  validation curve of the folds. Out-of-fold skill in `model/cv.csv`. Optional `fold_spread`.
+* The hindcast starts at the first hydrological year with `spinup_days` of weather before it (1951 for
+  ERA5-Land), found automatically.
+* `censored_trend()` no longer drops pixels whose Tobit fit gives a warning; only errors, no
+  convergence or non-finite estimates count as failures.
+* `read_annual(series = "combined")`: the reconstruction extended back with the model series shifted
+  per pixel by its mean difference to the reconstruction, so there is no step where the images begin.
+* `map_snow()`: low-rank annual maps (mean map + `n_components` patterns of year-to-year variation) by
+  default; `method = "per_year"` as in snowpix. `validate_maps()` compares them by leaving out pixel
+  clusters.
+* `clean_kinos()` removes intermediate files, models, observation tables, snowman imagery or
+  predictors on request; nothing is deleted automatically, and the imagery only after the
+  geolocation check.
 * Scene geolocation check: `check_geolocation()` tests every Landsat scene against its own landscape
   with image fingerprints (NDVI and NIR of clear snow-free pixels, NDSI of clear pixels): the
   correlation with a same-season reference from other years must peak at zero shift (ruska-style

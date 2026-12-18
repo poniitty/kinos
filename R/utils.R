@@ -51,3 +51,7 @@ hydro_day <- function(date, start_month = 9L) {
   start <- as.Date(sprintf("%d-%02d-01", if (start_month == 1L) hy else hy - 1L, start_month))
   as.integer(date - start) + 1L
 }
+# First day of a hydrological year
+hydro_start <- function(hy, start_month = 9L) {
+  as.Date(sprintf("%d-%02d-01", hy - (start_month > 1L), start_month))
+}

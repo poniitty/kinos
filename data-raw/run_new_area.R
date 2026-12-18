@@ -41,39 +41,45 @@ image_df <- search_image_df(site_name = site, base_landsat_dir = base_dir)
 calc_predictors(image_df, site_name = site, base_landsat_dir = base_dir)
 classify_landsat(image_df, site_name = site, base_landsat_dir = base_dir, workers = workers - 1)
 
-# ---- 1. Multi-year snow variables (kinos needs scd, elevation and esalc from them) ------------------
+# ---- 1. Multi-year snow variables (written to <base_dir>/<site>/snow_variables.tif) -----------------
 snow_vars <- calc_snow_variables(image_df, site_name = site, base_landsat_dir = base_dir, workers = workers)
-writeRaster(snow_vars, file.path(base_dir, site, "snow_vars.tif"), overwrite = TRUE, datatype = "FLT4S")
 plot(snow_vars[[c("scd", "melt", "ns", "scd_se")]])
-
 table(image_df$tier)                     # how many Tier 1 and Tier 2 scenes
-table(format(as.Date(image_df$date), "%m"), image_df$tier)
 
-# ---- 2. kinos landscape and weather -----------------------------------------------------------------
-cds_check_key()                          # stops with instructions if the CDS key is missing
+# ---- 2. kinos landscape and geolocation check -------------------------------------------------------
 ls <- kinos_landscape(site, snowman_dir = base_dir, aoi = aoi,
                       settings = kinos_settings())    # e.g. kinos_settings(n_random = 2000)
-ls
+# needs the raw images: run it before any images are removed (clean_kinos() refuses until it has run)
+ls <- check_geolocation(ls, workers = workers)
+g <- read_geolocation(ls)
+table(paste(g$sensor, g$tier), ifelse(is.na(g$peak), "untested", ifelse(g$ok, "pass", "fail")))
 
-# ERA5-Land, 1950 to the latest available day: one request per weather cell. The first run also
-# downloads the ERA5-Land grid (land mask and elevation) once into the cache. Requests queue at the
-# CDS; if the session stops, run the same line again: it continues with the queued requests.
+# ---- 3. Weather -------------------------------------------------------------------------------------
+cds_check_key()                          # stops with instructions if the CDS key is missing
+# ERA5-Land, 1950 to the latest available day: one request per weather cell (cached). If the session
+# stops, run the same line again: it continues with the queued requests.
 ls <- get_weather(ls)
-w <- read_weather(ls)
-w                                         # the weather cells and the period
+read_weather(ls)
 
-# quick check: annual mean temperature, precipitation sum and radiation per cell
-w$daily$year <- as.integer(format(w$daily$date, "%Y"))
-yr <- w$daily |> group_by(cell_id, year) |>
-  summarise(T = mean(T), P = sum(P), SW = mean(SW), n = n(), .groups = "drop") |> filter(n >= 365)
-par(mfrow = c(1, 3))
-for (v in c("T", "P", "SW")) {
-  plot(NULL, xlim = range(yr$year), ylim = range(yr[[v]]), xlab = "", ylab = v, main = v)
-  for (cl in unique(yr$cell_id)) with(yr[yr$cell_id == cl, ], lines(year, get(v), col = match(cl, unique(yr$cell_id))))
-}
-par(mfrow = c(1, 1))
+# ---- 4. kinos steps -----------------------------------------------------------------------------------
+ls <- sample_pixels(ls)
+ls <- prepare_observations(ls)          # leaves out scenes that failed the geolocation check
+ls <- prepare_weather(ls)
+ls <- fit_snow_model(ls)
+read.csv(file.path(ls$dir, "model", "cv.csv"))   # out-of-fold skill per fold
+ls <- reconstruct_snow(ls)
+ls <- snow_trends(ls)
+ls <- map_snow(ls)                      # low-rank annual maps; validate_maps(ls) compares the methods
+# or all of 2-4 at once, skipping finished steps: ls <- run_kinos(ls)
 
-# ---- 3. Test dataset to share ------------------------------------------------------------------------
+annual <- read_annual(ls)               # pixel x year: melt-out, onset, snow-day sum
+plot(terra::rast(file.path(ls$dir, "maps", "scd_annual.tif"))[[c("1990", "2025")]])
+
+# ---- 5. Clean up, only when everything that needs the data is done (also ruska) ----------------------
+clean_kinos(ls, c("intermediate", "imagery"))                  # lists what would be removed
+# clean_kinos(ls, c("intermediate", "imagery"), dry_run = FALSE)
+
+# ---- 6. Test dataset to share ------------------------------------------------------------------------
 # Cropped to an 8 x 8 km window where snow-cover duration varies most. Add rows for more landscapes,
 # and optionally an earlier snowpix run (snowpix_dir) and ruska's geometry.csv (ruska_geometry).
 source("https://raw.githubusercontent.com/poniitty/kinos/main/data-raw/make_test_dataset.R")

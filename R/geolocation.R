@@ -196,6 +196,9 @@ geo_read_scene <- function(job, cells) {
 run_parallel <- function(xs, fun, workers = 1, ...) {
   workers <- max(1L, min(as.integer(workers), length(xs)))
   if (workers == 1) return(lapply(xs, fun, ...))
+  # the worker function uses only base R and terra: send it without the package namespace, so the
+  # workers need not load kinos (e.g. during development with devtools::load_all())
+  environment(fun) <- globalenv()
   old <- Sys.getenv(c("OMP_NUM_THREADS", "OMP_PROC_BIND"), unset = NA)
   Sys.setenv(OMP_NUM_THREADS = "1", OMP_PROC_BIND = "false")
   on.exit(for (k in names(old)) if (is.na(old[[k]])) Sys.unsetenv(k) else do.call(Sys.setenv, as.list(old[k])), add = TRUE)

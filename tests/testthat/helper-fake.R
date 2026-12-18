@@ -44,3 +44,84 @@ fake_hourly <- function(from = "2020-01-01", to = "2020-01-05", accumulated = FA
   }
   data.frame(time = tm, t2m = 273.15 + 2, tp = tp, ssrd = ssrd)
 }
+
+# A whole synthetic landscape: snowman site (snow variables, classified scenes, scene table) and kinos
+# weather, with snow cover from a known degree-day snowpack. Returns list(ls, truth) where truth gives
+# the true melt-out day per pixel cell and hydrological year.
+fake_site <- function(base = tempfile("kinos_site_"), site = "synth", years = 1995:2006, n = 30,
+                      weather_from = "1985-01-01", weather_to = "2007-08-31", bad_scene = TRUE) {
+  set.seed(42)
+  d <- file.path(base, site)
+  dir.create(file.path(d, "classifications"), recursive = TRUE); dir.create(file.path(d, "imagery"))
+  r <- terra::rast(nrows = n, ncols = n, xmin = 480000, xmax = 480000 + 30 * n, ymin = 7660000,
+                   ymax = 7660000 + 30 * n, crs = "EPSG:32634")
+  xy <- terra::xyFromCell(r, seq_len(terra::ncell(r)))
+  elev <- 500 + 400 * (xy[, 1] - 480000) / (30 * n) + 60 * sin(xy[, 2] / 120)
+  north <- cos(xy[, 2] / 120)
+  # weather (one cell at 700 m)
+  dates <- seq(as.Date(weather_from), as.Date(weather_to), by = "day")
+  doy <- as.integer(format(dates, "%j"))
+  yr_anom <- stats::rnorm(length(unique(format(dates, "%Y"))), 0, 1.2)[match(format(dates, "%Y"), unique(format(dates, "%Y")))]
+  Tw <- -3 - 11 * cos(2 * pi * (doy - 20) / 365) + yr_anom + stats::rnorm(length(dates), 0, 2)
+  Pw <- stats::rexp(length(dates), 1 / 1.6)
+  SW <- pmax(5, 120 - 110 * cos(2 * pi * (doy - 172) / 365))
+  # truth: daily snowpack per cell
+  Tc <- outer(Tw, rep(1, length(elev))) + outer(rep(1, length(dates)), -0.0065 * (elev - 700))
+  snowf <- outer(Pw, rep(1, length(elev))) * stats::plogis((1 - Tc) / 0.6)
+  ddf <- 3 + 1.5 * (1 - north)
+  swe <- matrix(0, length(dates), length(elev)); s <- numeric(length(elev))
+  for (t in seq_along(dates)) { s <- pmax(0, s + snowf[t, ] - ddf * pmax(Tc[t, ], 0)); swe[t, ] <- s }
+  snow <- swe > 5
+  # snow variables
+  scd <- colSums(snow[dates >= as.Date("1995-09-01"), ]) / (sum(dates >= as.Date("1995-09-01")) / 365)
+  sv <- c(terra::setValues(r, scd), terra::setValues(r, elev), terra::setValues(r, rep(3, terra::ncell(r))))
+  names(sv) <- c("scd", "elevation", "esalc")
+  terra::writeRaster(sv, file.path(d, "snow_variables.tif"))
+  # scenes every 16 days in the hydrological years
+  sd <- dates[dates >= as.Date(sprintf("%d-09-01", min(years) - 1)) & dates <= as.Date(sprintf("%d-08-31", max(years)))]
+  sd <- sd[seq(1, length(sd), by = 16)]
+  sd <- sd[!as.integer(format(sd, "%m")) %in% c(12, 1)]           # polar night
+  files <- sprintf("LT05_L2SP_196013_%s_20200101_02_T1_100000GMT.tif", format(sd, "%Y%m%d"))
+  for (k in seq_along(sd)) {
+    sn <- snow[match(sd[k], dates), ]
+    cloud <- stats::runif(1) < 0.3
+    cl <- if (cloud) stats::runif(length(sn)) < 0.5 else rep(FALSE, length(sn))
+    class <- ifelse(cl, 4, ifelse(sn, 3, 1))
+    pr_snow <- ifelse(cl, 0, ifelse(sn, 95, 5)); pr_land <- ifelse(cl, 0, 100 - pr_snow)
+    lay <- c(terra::setValues(r, class), terra::setValues(r, pr_land), terra::setValues(r, 0),
+             terra::setValues(r, pr_snow), terra::setValues(r, ifelse(cl, 100, 0)), terra::setValues(r, 0))
+    names(lay) <- c("class", "land", "water", "snow", "cloud", "artif")
+    terra::writeRaster(lay, file.path(d, "classifications", files[k]), datatype = "INT1U")
+  }
+  tab <- data.frame(file = files, date = sd, tier = "T1", satid = "LT05")
+  utils::write.csv(tab, file.path(d, "imagery", "lss_final.csv"), row.names = FALSE)
+  # kinos landscape and its weather
+  s <- kinos_settings(n_random = 150, n_clusters = 5, thin_step = 1, late_tail = list(quantile = 0.95, n = 10),
+                      model = list(n_folds = 3, max_rounds = 300, early_stop = 20,
+                                   lgb_params = list(objective = "cross_entropy", learning_rate = 0.1, num_leaves = 15,
+                                                     min_data_in_leaf = 20, feature_fraction = 0.8, bagging_fraction = 0.8,
+                                                     bagging_freq = 5, lambda_l2 = 1, verbose = -1)),
+                      assim = list(fixed = c(pixel_sd = 0.8, ell_scale = 1)),
+                      maps = list(n_rounds = 50, n_components = 3), threads = 1)
+  ls <- kinos_landscape(site, snowman_dir = base, settings = s)
+  dir.create(file.path(ls$dir, "weather"))
+  utils::write.csv(data.frame(cell_id = "c1", lon = 20.6, lat = 69.1, elev = 700, land = 1, weight = 1, dist_km = 1),
+                   file.path(ls$dir, "weather", "cells.csv"), row.names = FALSE)
+  write_csv_gz(data.frame(cell_id = "c1", date = dates, T = Tw, P = Pw, SW = SW), file.path(ls$dir, "weather", "daily.csv.gz"))
+  ls <- mark_done(ls, "weather", source = "test", from = min(dates), to = max(dates))
+  if (bad_scene) {
+    g <- data.frame(file = files, date = sd, sensor = "LT05", tier = "T1", peak = 0.2, ok = TRUE, reason = "",
+                    shift_x = 0L, shift_y = 0L)
+    g$ok[5] <- FALSE; g$peak[5] <- -0.1
+    utils::write.csv(g, file.path(ls$dir, "geolocation.csv"), row.names = FALSE)
+    ls <- mark_done(ls, "geolocation")
+  }
+  # true melt-out per cell and hydrological year (first day of the summer snow-free period)
+  hy <- hydro_year(dates, 9L)
+  truth <- do.call(rbind, lapply(sort(unique(hy[hy %in% years])), function(y) {
+    k <- which(hy == y)
+    data.frame(cell = seq_along(elev), hyear = y, sdd = apply(snow[k, , drop = FALSE], 2, function(v)
+      snow_season(v, 10)[2]))
+  }))
+  list(ls = ls, truth = truth, bad_file = if (bad_scene) files[5] else NA)
+}

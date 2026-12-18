@@ -83,7 +83,9 @@ kinos_defaults <- function() list(
   observations = list(
     qc_max_na = 0.9,              # scenes with more missing data are dropped
     qc_min_cert = 0.6,            # minimum mean classification confidence of a scene
-    min_label_w = 0.2             # observations with a smaller weight ((land + water + snow) / 100) are dropped
+    min_label_w = 0.2,            # observations with a smaller weight ((land + water + snow) / 100) are dropped
+    use_geolocation = TRUE,       # drop scenes that fail check_geolocation() and apply its one-pixel shifts
+    peak_weight = NULL            # e.g. 0.1: scale the weight of tested scenes by min(1, peak / 0.1)
   ),
   weather = list(
     source = "era5land",          # "era5land", "era5" or "rasters"
@@ -98,7 +100,8 @@ kinos_defaults <- function() list(
     memory_tau = list(snow = c(5, 20, 60, 180), pdd = c(5, 20, 60, 120), radpdd = 20, rain = 10),
     bucket_ddf = c(2.5, 5),       # mm/degC/day, two simple degree-day snowpacks per band
     bucket_m_grid = exp(seq(log(0.2), log(5), length.out = 21)),   # pixel accumulation multipliers tried
-    bucket_f_grid = c(0.5, 0.8, 1, 1.5, 2.5, 3.5, 5, 7)           # pixel melt factors tried (mm/degC/day)
+    bucket_f_grid = c(0.5, 0.8, 1, 1.5, 2.5, 3.5, 5, 7),          # pixel melt factors tried (mm/degC/day)
+    spinup_days = 240             # weather before the first hydrological year (memories, snowpacks)
   ),
   season = list(
     regime = "auto",              # "auto", "seasonal" or "aseasonal"
@@ -114,7 +117,8 @@ kinos_defaults <- function() list(
                       min_data_in_leaf = 100, feature_fraction = 0.8, bagging_fraction = 0.8,
                       bagging_freq = 5, lambda_l2 = 1, verbose = -1),
     max_rounds = 3000,
-    early_stop = 50
+    early_stop = 50,
+    fold_spread = FALSE           # TRUE: also run every fold model for every year (spread = uncertainty)
   ),
   assim = list(
     ell_knots = c(1, 91, 122, 152, 182, 366),   # day of the hydrological year
@@ -137,7 +141,11 @@ kinos_defaults <- function() list(
                   min_influence = 0.5, max_per_year = 2),
   metrics = list(min_run_days = 10),
   trends = list(periods = NULL),  # NULL = the full weather period and the Landsat period
-  maps = list(metrics = c("sdd", "onset", "scd"), n_rounds = 200, buffer_px = 0, crs = NULL),
+  maps = list(metrics = c("sdd", "onset", "scd"),
+              method = "lowrank",           # "lowrank" (mean map + n_components patterns) or "per_year"
+              n_components = 4,
+              series = "combined",          # "combined" (model before the images, offset-adjusted) or "raw"
+              n_rounds = 200, buffer_px = 0),
   threads = max(1L, min(8L, parallel::detectCores(), na.rm = TRUE)),
   seed = 1L
 )
