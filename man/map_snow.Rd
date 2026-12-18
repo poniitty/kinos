@@ -29,14 +29,15 @@ duration, land cover, position).
 \details{
 Methods:
 \itemize{
-\item \code{"lowrank"} (default): the pixels' annual values are decomposed into their mean and
+\item \code{"per_year"} (default): one model per year and metric, as in snowpix.
+\item \code{"lowrank"}: the pixels' annual values are decomposed into their mean and
 \code{n_components} principal patterns of year-to-year variation (singular value decomposition of the
 pixel x year anomalies). One model maps the mean, one model maps each pattern's pixel loadings;
 the map of a year is the mean map plus the patterns weighted by that year's scores. The year-to-
 year variation of every cell then comes from the reconstruction itself rather than from the noise
-of independent yearly models, which keeps map-based trends clean; it needs \code{n_components + 1}
-models per metric instead of one per year.
-\item \code{"per_year"}: one model per year and metric, as in snowpix.
+of independent yearly models; it needs \code{n_components + 1} models per metric instead of one per
+year. On the Kilpisjarvi test landscape, 8 components were as accurate as the per-year models for
+left-out pixels (annual values, anomalies and trends); fewer components were less accurate.
 }
 
 The annual series is by default the combined one of \code{\link[=read_annual]{read_annual()}} (reconstruction where images

@@ -69,7 +69,7 @@ ls <- fit_snow_model(ls)
 read.csv(file.path(ls$dir, "model", "cv.csv"))   # out-of-fold skill per fold
 ls <- reconstruct_snow(ls)
 ls <- snow_trends(ls)
-ls <- map_snow(ls)                      # low-rank annual maps; validate_maps(ls) compares the methods
+ls <- map_snow(ls)                      # annual maps; validate_maps(ls) compares per-year and low-rank maps
 # or all of 2-4 at once, skipping finished steps: ls <- run_kinos(ls)
 
 annual <- read_annual(ls)               # pixel x year: melt-out, onset, snow-day sum

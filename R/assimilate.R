@@ -60,8 +60,9 @@ reconstruct_snow <- function(ls) {
         stats::aggregate(cbind(w, se) ~ set + k, FUN = sum, data = data.frame(set = te$ho, k = k, w = te$w, se = te$w * (p - te$y)^2))
       }))
     }
-    msg("Tuning on withheld observations (%d settings)", nrow(configs))
-    tun <- do.call(rbind, par_fork(years, score_year, s$threads))
+    ty <- if (!is.null(ac$tune_n_years) && length(years) > ac$tune_n_years) sort(years[sample.int(length(years), ac$tune_n_years)]) else years
+    msg("Tuning on withheld observations (%d settings, %d years)", nrow(configs), length(ty))
+    tun <- do.call(rbind, par_fork(ty, score_year, s$threads))
     tun <- stats::aggregate(cbind(w, se) ~ set + k, data = tun, FUN = sum)
     tun$brier <- tun$se / tun$w
     crit <- stats::aggregate(brier ~ k, data = tun, FUN = mean)
@@ -70,7 +71,10 @@ reconstruct_snow <- function(ls) {
     utils::write.csv(tun, lpath(ls, "assim_tuning.csv"), row.names = FALSE)
   }
   acb <- ac_for(k_best)
-  msg("Pixel SD %.2f, time-scale multiplier %.1f", acb$sd[["pixel"]], acb$ell_scale)
+  msg("Pixel SD %.2f, time-scale multiplier %.2f", acb$sd[["pixel"]], acb$ell_scale)
+  if (nrow(configs) > 1 && (acb$sd[["pixel"]] %in% range(configs$pixel_sd) || acb$ell_scale %in% range(configs$ell_scale)))
+    warning("The tuned assimilation setting is at the edge of the grid (tune_pixel_sd, tune_ell_scale): ",
+            "consider widening it", call. = FALSE)
 
   # ---- final fit per year with all observations
   final_year <- function(y, drop = integer(0)) {
@@ -161,10 +165,20 @@ reconstruct_snow <- function(ls) {
                       n_removed = if (is.null(removed)) 0L else nrow(removed)))
 }
 
-# lapply on forked workers (Unix; sequential elsewhere or with one thread)
+# lapply on forked workers (Unix; sequential elsewhere or with one thread). Calls whose worker died
+# (e.g. killed for lack of memory) or failed are run again sequentially, so no result goes missing.
 par_fork <- function(xs, fun, threads = 1) {
-  if (threads > 1 && .Platform$OS.type == "unix" && isTRUE(getOption("kinos.fork", TRUE)))
-    parallel::mclapply(xs, fun, mc.cores = threads, mc.preschedule = FALSE) else lapply(xs, fun)
+  wrap <- function(x) list(value = fun(x))
+  if (threads > 1 && .Platform$OS.type == "unix" && isTRUE(getOption("kinos.fork", TRUE))) {
+    gc()          # a smaller heap to copy into the workers
+    res <- suppressWarnings(parallel::mclapply(xs, wrap, mc.cores = threads, mc.preschedule = FALSE))
+    bad <- which(!vapply(res, function(r) is.list(r) && identical(names(r), "value"), logical(1)))
+    if (length(bad)) {
+      msg("  %d of %d parallel call(s) failed (memory?): run again one at a time", length(bad), length(xs))
+      res[bad] <- lapply(xs[bad], wrap)
+    }
+  } else res <- lapply(xs, wrap)
+  lapply(res, `[[`, "value")
 }
 
 # ---- time-varying hierarchical corrections ---------------------------------------------------------------

@@ -128,8 +128,9 @@ kinos_defaults <- function() list(
     robust = list(dev_thresh = 0.4, support_ratio = 0.4, support_min_days = 10,
                   unsupported_weight = 0.1, isolated_weight = 0.5),
     n_iter = 25,
-    tune_pixel_sd = c(0.4, 0.8, 1.6),
-    tune_ell_scale = c(0.5, 1, 2),
+    tune_pixel_sd = c(0.8, 1.6, 3.2, 6.4),
+    tune_ell_scale = c(0.25, 0.5, 1, 2),
+    tune_n_years = 15,            # years used for tuning (a random subset; NULL = all)
     fixed = NULL,
     holdout_obs = 0.10,
     holdout_scenes = 0.10,
@@ -142,8 +143,8 @@ kinos_defaults <- function() list(
   metrics = list(min_run_days = 10),
   trends = list(periods = NULL),  # NULL = the full weather period and the Landsat period
   maps = list(metrics = c("sdd", "onset", "scd"),
-              method = "lowrank",           # "lowrank" (mean map + n_components patterns) or "per_year"
-              n_components = 4,
+              method = "per_year",          # "per_year" (one model per year) or "lowrank" (mean map + n_components patterns)
+              n_components = 8,
               series = "combined",          # "combined" (model before the images, offset-adjusted) or "raw"
               n_rounds = 200, buffer_px = 0),
   threads = max(1L, min(8L, parallel::detectCores(), na.rm = TRUE)),

@@ -15,9 +15,12 @@
   convergence or non-finite estimates count as failures.
 * `read_annual(series = "combined")`: the reconstruction extended back with the model series shifted
   per pixel by its mean difference to the reconstruction, so there is no step where the images begin.
-* `map_snow()`: low-rank annual maps (mean map + `n_components` patterns of year-to-year variation) by
-  default; `method = "per_year"` as in snowpix. `validate_maps()` compares them by leaving out pixel
+* `map_snow()`: per-year models as in snowpix (default), or low-rank annual maps (mean map +
+  `n_components` patterns of year-to-year variation, `method = "lowrank"`). `validate_maps()` compares them by leaving out pixel
   clusters.
+* `reconstruct_snow()`: wider tuning grid (pixel SD 0.8-6.4, time-scale multiplier 0.25-2), tuned
+  on a random subset of `tune_n_years` years, with a warning when the best setting is at the edge of
+  the grid. Parallel calls whose worker died (e.g. for lack of memory) are run again.
 * `clean_kinos()` removes intermediate files, models, observation tables, snowman imagery or
   predictors on request; nothing is deleted automatically, and the imagery only after the
   geolocation check.
