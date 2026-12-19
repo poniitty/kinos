@@ -3,7 +3,10 @@
 #' Maps the annual melt-out, onset and snow-day sum of the sampled pixels to every valid 30 m cell of
 #' the landscape, with LightGBM models on the static predictors (elevation, slope, northness,
 #' eastness, late-spring radiation index, topographic position at ~150 m and ~1 km, snowman snow-cover
-#' duration, land cover, position).
+#' duration, land cover, position, and the distance to the sea or a large lake, log10(m + 30), capped
+#' at `sea_max_km`). The sea is water (snowman land cover) in connected areas of at least
+#' `sea_min_km2`, or reaching the raster edge; where the sea lies outside the raster, give it as
+#' `sea_polygons` (a file or sf object, e.g. a coastline) in the `maps` settings.
 #'
 #' Methods:
 #' * `"per_year"` (default): one model per year and metric, as in snowpix.
@@ -136,11 +139,42 @@ map_predictors <- function(ls) {
   info <- ls$detected$info
   X <- as.matrix(L$V[, c("elev", "slope", "northness", "eastness", "rad_may", "tpi_s", "tpi_l", "scd", "esalc")])
   X <- cbind(X, x_rel = (L$V$x - info$extent[["xmin"]]) / 1000, y_rel = (L$V$y - info$extent[["ymin"]]) / 1000)
+  mc <- utils::modifyList(kinos_defaults()$maps, ls$settings$maps)   # landscapes made before these settings existed
+  ds <- sea_distance(L$stack$esalc, mc)
+  if (!is.null(ds)) X <- cbind(X, log_dsea = log10(pmin(ds, 1000 * mc$sea_max_km) + 30))
   for (v in c("tpi_s", "tpi_l", "rad_may")) X[is.na(X[, v]), v] <- 0
   valid <- L$valid & stats::complete.cases(X)
   Xp <- X[pixels$cell, , drop = FALSE]
   list(X = X, cells = which(valid), Xp = Xp, ok_px = stats::complete.cases(Xp), pixels = pixels, template = L$stack[[1]])
 }
+# Distance (m) of every cell to the sea or a large lake: water (snowman esalc 8) in connected areas of at
+# least sea_min_km2, or that reach the raster edge with at least a tenth of that, and optional
+# polygons or lines (sea_polygons: file or sf, e.g. a coastline) that may lie outside the raster. NULL
+# when there is no such water (the predictor is then left out).
+sea_distance <- function(esalc, mc) {
+  wat <- terra::values(esalc, mat = FALSE) %in% 8
+  nr <- terra::nrow(esalc); nc <- terra::ncol(esalc)
+  d <- NULL
+  if (any(wat)) {
+    pt <- terra::values(terra::patches(terra::rast(esalc, vals = ifelse(wat, 1, NA)), directions = 8), mat = FALSE)
+    m <- matrix(pt, nr, nc, byrow = TRUE)
+    edge <- unique(c(m[1, ], m[nr, ], m[, 1], m[, nc])); edge <- edge[!is.na(edge)]
+    km2 <- table(pt) * prod(terra::res(esalc)) / 1e6
+    ids <- as.numeric(names(km2))[km2 >= mc$sea_min_km2 | (as.numeric(names(km2)) %in% edge & km2 >= mc$sea_min_km2 / 10)]
+    big <- !is.na(pt) & pt %in% ids
+    if (any(big)) d <- terra::values(terra::distance(terra::rast(esalc, vals = ifelse(big, 1, NA))), mat = FALSE)
+  }
+  if (!is.null(mc$sea_polygons)) {
+    g <- mc$sea_polygons
+    if (is.character(g)) g <- sf::st_read(g, quiet = TRUE)
+    if (inherits(g, "sf") || inherits(g, "sfc")) g <- terra::vect(sf::st_transform(g, sf::st_crs(terra::crs(esalc))))
+    dv <- terra::values(terra::distance(terra::rast(esalc, vals = 0), g), mat = FALSE)
+    d <- if (is.null(d)) dv else pmin(d, dv)
+  }
+  if (is.null(d)) msg("Maps: no sea or large lake (>= %g km2) in the raster; distance to the sea not used", mc$sea_min_km2)
+  d
+}
+
 annual_matrix <- function(an, v, yrs, pix) {
   Y <- matrix(NA_real_, length(yrs), length(pix))
   Y[cbind(match(an$hyear, yrs), match(an$pix, pix))] <- if (v %in% c("sdd", "onset")) pmin(an[[v]], 367) else an[[v]]

@@ -31,3 +31,18 @@ test_that("shoreline splash is dropped only with snow-free land behind and open 
   cl <- scene(1, 2); cl[!(seq_along(cl) %in% which(as.vector(t(col(matrix(0, nr, nc)))) %in% 1:10))] <- NA
   expect_false(any(flag(cl)[, shore_col]))                      # land behind cloudy: no evidence, kept
 })
+
+test_that("sea_distance finds large water, also beyond the raster via polygons", {
+  r <- terra::rast(nrows = 40, ncols = 40, xmin = 0, xmax = 1200, ymin = 0, ymax = 1200, crs = "EPSG:32633")
+  e <- matrix(2, 40, 40); e[, 1:5] <- 8; e[20:21, 30:31] <- 8            # sea on the west edge, a pond
+  r <- terra::setValues(r, as.vector(t(e)))
+  mc <- kinos_defaults()$maps; mc$sea_min_km2 <- 0.1   # small test raster: sea 0.18 km2, pond 0.004 km2
+  d <- matrix(sea_distance(r, mc), 40, 40, byrow = TRUE)
+  expect_equal(d[1, 6], 30); expect_equal(d[1, 1], 0)
+  expect_gt(d[20, 32], 700)                                                 # the pond is not sea
+  mc$sea_min_km2 <- Inf
+  expect_null(suppressMessages(sea_distance(r, mc)))
+  mc$sea_polygons <- sf::st_sf(geometry = sf::st_sfc(sf::st_polygon(list(rbind(c(1300, 0), c(2000, 0), c(2000, 1200), c(1300, 1200), c(1300, 0)))), crs = 32633))
+  d2 <- matrix(sea_distance(r, mc), 40, 40, byrow = TRUE)
+  expect_equal(d2[1, 40], 115, tolerance = 1)                               # cell centre 1185 m, coast 1300 m
+})

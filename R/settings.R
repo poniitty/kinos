@@ -155,7 +155,10 @@ kinos_defaults <- function() list(
               method = "per_year",          # "per_year" (one model per year) or "lowrank" (mean map + n_components patterns)
               n_components = 8,
               series = "combined",          # "combined" (model before the images, offset-adjusted) or "raw"
-              n_rounds = 200, buffer_px = 0),
+              n_rounds = 200, buffer_px = 0,
+              sea_min_km2 = 10,             # water areas this large (or reaching the raster edge) count as sea for the distance predictor
+              sea_polygons = NULL,          # optional sea polygons or coastline (file or sf) when the sea lies outside the raster
+              sea_max_km = 50),             # the distance predictor is capped here
   threads = max(1L, min(8L, parallel::detectCores(), na.rm = TRUE)),
   seed = 1L
 )

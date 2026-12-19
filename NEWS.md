@@ -1,5 +1,13 @@
 # kinos (development version)
 
+* `map_snow()`, `validate_maps()` and `map_trends()` use the distance to the sea or a large lake as a
+  predictor, log10(m + 30), capped at `sea_max_km` (50). Sea = connected water of the snowman land
+  cover of at least `sea_min_km2` (10), or reaching the raster edge; a sea outside the raster can be
+  given as `sea_polygons` (file or sf, e.g. a coastline). On the 8 km test windows the map accuracy for
+  left-out pixel clusters barely changed (within an 8 km window elevation and position already carry
+  it); the predictor is there for larger landscapes where coast and inland differ at the same
+  elevation.
+
 * Shoreline splash: `prepare_observations()` drops a snow label at a cell within `shore_px` (2) pixels
   of the sea or a large lake (`shore_min_km2` = 1, or water reaching the raster edge) when the land
   behind the shore is clear and nearly snow-free (< `shore_max_context_snow` = 10 % snow within
