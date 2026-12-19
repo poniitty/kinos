@@ -128,8 +128,8 @@ kinos_defaults <- function() list(
     robust = list(dev_thresh = 0.4, support_ratio = 0.4, support_min_days = 10,
                   unsupported_weight = 0.1, isolated_weight = 0.5),
     n_iter = 25,
-    tune_pixel_sd = c(0.8, 1.6, 3.2, 6.4),
-    tune_ell_scale = c(0.25, 0.5, 1, 2),
+    tune_pixel_sd = c(0.8, 1.6, 3.2, 6.4, 12.8),
+    tune_ell_scale = c(0.125, 0.25, 0.5, 1, 2),
     tune_n_years = 15,            # years used for tuning (a random subset; NULL = all)
     fixed = NULL,
     holdout_obs = 0.10,
