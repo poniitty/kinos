@@ -87,9 +87,9 @@ fit_snow_model <- function(ls) {
     m <- lightgbm::lgb.train(params, dtr, nrounds = sm$max_rounds, valids = list(val = dva),
                              early_stopping_rounds = sm$early_stop, verbose = -1)
     curves_cv[[f]] <- unlist(m$record_evals$val[[1]]$eval)
-    fold_models[[f]] <- m; fold_bk[[f]] <- bk$par; fold_clim[[f]] <- clim
+    fold_models[[f]] <- lean_booster(m); fold_bk[[f]] <- bk$par; fold_clim[[f]] <- clim
     msg("  fold %d/%d: best round %d", f, K, m$best_iter)
-    rm(X, dtr, dva); invisible(gc())
+    rm(m, X, dtr, dva); invisible(gc())
   }
   L <- min(lengths(curves_cv))
   mean_curve <- Reduce(`+`, lapply(curves_cv, `[`, seq_len(L))) / K
@@ -134,7 +134,7 @@ fit_snow_model <- function(ls) {
   bk_full <- bucket_for(seq_len(nY))
   clim_full <- make_climatology(obs, n_pix, nY)
   X <- fold_X(bk_full, clim_full)
-  full_model <- lightgbm::lgb.train(params, dset(X, seq_len(nrow(obs))), nrounds = round(n_rounds * 1.1), verbose = -1)
+  full_model <- lean_booster(lightgbm::lgb.train(params, dset(X, seq_len(nrow(obs))), nrounds = round(n_rounds * 1.1), verbose = -1))
   rm(X, base); invisible(gc())
 
   # ---- save the models and what a projection needs
@@ -178,6 +178,14 @@ fit_snow_model <- function(ls) {
   write_csv_gz(ann, lpath(ls, "annual_model.csv.gz"))
   if (length(spread)) write_csv_gz(do.call(rbind, spread), lpath(ls, "annual_model_folds.csv.gz"))
   invisible(mark_done(ls, "model", n_rounds = n_rounds, brier = cv$brier[nrow(cv)], years = range(hy)))
+}
+
+# A trained booster keeps its training and validation data (with their raw matrices) alive; a copy
+# made from the model text holds only the trees (several GB less with six folds).
+lean_booster <- function(m) {
+  out <- lightgbm::lgb.load(model_str = m$save_model_to_string(num_iteration = m$current_iter()))
+  out$best_iter <- m$best_iter
+  out
 }
 
 # ---- pixel-calibrated degree-day snowpack -------------------------------------------------------------

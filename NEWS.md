@@ -1,5 +1,16 @@
 # kinos (development version)
 
+* Shoreline splash: `prepare_observations()` drops a snow label at a cell within `shore_px` (2) pixels
+  of the sea or a large lake (`shore_min_km2` = 1, or water reaching the raster edge) when the land
+  behind the shore is clear and nearly snow-free (< `shore_max_context_snow` = 10 % snow within
+  `shore_context_px` = 6 pixels) and the adjacent water is open. Snow on the shore with snow on the land
+  behind it, or on ice-covered water, is kept. Setting `shore_filter` (default `TRUE`); `scenes.rds`
+  counts the dropped labels per scene in `n_splash`. With the default one-pixel buffer around water few
+  sampled pixels are on the shore; the rule is there for runs that sample shore and water cells (ice).
+* `fit_snow_model()` keeps only the trees of its fold and full models (the trained boosters held their
+  training data): peak memory on the Andoya test (1000 pixels, 775k observations) fell from more than
+  6.4 GB, which ran out on an 8 GB machine, to 2.7 GB. Predictions are unchanged.
+
 * Geolocation: a second, independent test against the terrain shading of the DEM at each scene's sun
   position (FFT masked cross-correlation, shifts up to `max_far_km` = 2.1 km). TM scenes displaced by
   up to about 2 km are now registered when the fingerprints confirm the offset (or the terrain peak is

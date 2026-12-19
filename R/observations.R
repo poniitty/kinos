@@ -15,6 +15,15 @@
 #' (`r0`: its correlation with its reference in [check_geolocation()]), so scenes that match their
 #' place poorly count less.
 #'
+#' Shoreline splash (setting `shore_filter`): breaking waves and foam at the shore of the sea or a large
+#' lake are often classified as snow. A snow label at a cell within `shore_px` pixels of a large water
+#' body (`shore_min_km2`, or any water body that reaches the edge of the snow-variable raster) is dropped
+#' when, in the same scene, the land behind the shore (land cells within `shore_context_px` pixels,
+#' outside the shore band) is clear and nearly snow-free (snow share below `shore_max_context_snow`) and
+#' the adjacent water is open (classified as water, not snow). Snow on the shore with snow on the land
+#' behind it, or on ice-covered water, is kept. With the default pixel buffer (`esalc_buffer_px = 1`)
+#' few sampled cells are on the shore, but the rule matters when water and shore cells are sampled.
+#'
 #' @param ls A landscape after [sample_pixels()].
 #' @param workers Parallel R processes (default: `threads` of the settings).
 #' @return The landscape, invisibly; `obs.rds` (one row per pixel and scene) and `scenes.rds` (QC per
@@ -47,11 +56,15 @@ prepare_observations <- function(ls, workers = NULL) {
   }
 
   sv <- terra::rast(ls$snow_vars)
+  shore <- if (isTRUE(so$shore_filter)) shore_layers(sv, pixels$cell, so) else NULL
+  if (!is.null(shore)) msg("Shoreline: %d of %d sampled pixels within %d px of the sea or a large lake",
+                           sum(shore$is_shore[pixels$cell]), nrow(pixels), so$shore_px)
   jobs <- lapply(seq_len(nrow(sc)), function(k) list(
     file = file.path(cls_dir, sc$file[k]), sx = sc$shift_x[k], sy = sc$shift_y[k], run = sc$geo_ok[k]))
   msg("%s: reading %d scenes at %d pixels", ls$site_name, nrow(sc), nrow(pixels))
   res <- run_parallel(jobs, obs_read_scene, workers %||% ls$settings$threads, sv_file = ls$snow_vars,
-                      cells = pixels$cell, so = so[c("qc_max_na", "qc_min_cert", "min_label_w")])
+                      cells = pixels$cell, so = so[c("qc_max_na", "qc_min_cert", "min_label_w", "shore_max_context_snow")],
+                      shore = shore)
   qc <- do.call(rbind, lapply(res, `[[`, "qc"))
   scenes <- cbind(sc, qc)
   scenes$keep <- scenes$keep & scenes$geo_ok
@@ -84,9 +97,9 @@ prepare_observations <- function(ls, workers = NULL) {
 }
 
 # One scene: quality control and the observations at the sampled cells (shifted where the scene is off)
-obs_read_scene <- function(job, sv_file, cells, so) {
+obs_read_scene <- function(job, sv_file, cells, so, shore = NULL) {
   empty <- data.frame(na_cvr = NA_real_, snow_cvr = NA_real_, avg_cert = NA_real_, cor_scd = NA_real_,
-                      cor_wat = NA_real_, keep = FALSE, reason = "")
+                      cor_wat = NA_real_, n_splash = 0L, keep = FALSE, reason = "")
   if (!job$run) { empty$reason <- "geolocation"; return(list(qc = empty, obs = NULL)) }
   tryCatch({
     s <- terra::rast(sv_file)
@@ -121,12 +134,64 @@ obs_read_scene <- function(job, sv_file, cells, so) {
     reason <- if (na_cvr >= so$qc_max_na) "missing data" else if (avg_cert <= so$qc_min_cert) "low confidence" else
       if (bad_pattern) "snow pattern" else ""
     qc <- data.frame(na_cvr = na_cvr, snow_cvr = snow_cvr, avg_cert = avg_cert, cor_scd = cor_scd,
-                     cor_wat = cor_wat, keep = keep, reason = reason)
+                     cor_wat = cor_wat, n_splash = 0L, keep = keep, reason = reason)
     if (!keep) return(list(qc = qc, obs = NULL))
     v <- V4[cells, , drop = FALSE]
     tot <- v[, "land"] + v[, "water"] + v[, "snow"]
     clear <- !is.na(v[, "class"]) & v[, "class"] %in% 1:3 & !is.na(tot) & tot > 0
     obs <- data.frame(pix = which(clear), y = v[clear, "snow"] / tot[clear], w = pmin(tot[clear] / 100, 1))
+    if (!is.null(shore) && any(shore$is_shore[cells[obs$pix]] & obs$y > 0.5)) {
+      sp <- shore_splash(cl, shore, nr, nc, so$shore_max_context_snow)
+      bad <- sp[cells[obs$pix]] & obs$y > 0.5
+      qc$n_splash <- sum(bad)
+      obs <- obs[!bad, , drop = FALSE]
+    }
     list(qc = qc, obs = obs[obs$w >= so$min_label_w, ])
   }, error = function(e) { empty$reason <- paste("error:", conditionMessage(e)); list(qc = empty, obs = NULL) })
+}
+
+# ---- shoreline splash ---------------------------------------------------------------------------------
+# Masks of the shore band of large water bodies (sea or lakes of at least shore_min_km2, or water
+# reaching the raster edge), the land behind it and the water next to it. NULL when no sampled cell is
+# on such a shore.
+shore_layers <- function(sv, cells, so) {
+  nr <- terra::nrow(sv); nc <- terra::ncol(sv)
+  wat <- terra::values(sv$esalc, mat = FALSE) %in% 8
+  if (!any(wat)) return(NULL)
+  pt <- terra::values(terra::patches(terra::rast(sv$esalc, vals = ifelse(wat, 1, NA)), directions = 8),
+                      mat = FALSE)
+  m <- matrix(pt, nr, nc, byrow = TRUE)
+  edge_ids <- unique(c(m[1, ], m[nr, ], m[, 1], m[, nc]))
+  cell_km2 <- prod(terra::res(sv)) / 1e6
+  if (terra::is.lonlat(sv)) cell_km2 <- mean(terra::values(terra::cellSize(sv, unit = "km"), mat = FALSE))
+  big_ids <- as.numeric(names(which(table(pt) * cell_km2 >= so$shore_min_km2)))
+  large <- !is.na(pt) & pt %in% c(big_ids, edge_ids[!is.na(edge_ids)])
+  if (!any(large)) return(NULL)
+  near <- box_sum(large, nr, nc, so$shore_px) > 0
+  is_shore <- near & !wat
+  if (!any(is_shore[cells])) return(NULL)
+  list(is_shore = is_shore, context = !wat & !near, water = large, ctx_px = so$shore_context_px,
+       wat_px = so$shore_px + 1L)
+}
+
+# Shore cells whose snow label looks like splash in this scene: the land behind them is clear and nearly
+# snow-free and the adjacent water is open. cl: scene classes per cell (1 land, 2 water, 3 snow, NA).
+shore_splash <- function(cl, shore, nr, nc, max_ctx_snow) {
+  clr <- !is.na(cl)
+  ctx_n <- box_sum(clr & shore$context, nr, nc, shore$ctx_px)
+  ctx_s <- box_sum(clr & shore$context & cl %in% 3, nr, nc, shore$ctx_px)
+  w_n <- box_sum(clr & shore$water, nr, nc, shore$wat_px)
+  w_open <- box_sum(clr & shore$water & cl %in% 2, nr, nc, shore$wat_px)
+  shore$is_shore & ctx_n >= 5 & ctx_s < max_ctx_snow * ctx_n & (w_n == 0 | w_open > 0.5 * w_n)
+}
+
+# Sum of a logical/numeric cell vector (row-major, as terra::values) over a (2k+1) x (2k+1) window
+box_sum <- function(x, nr, nc, k) {
+  m <- matrix(as.numeric(x), nr, nc, byrow = TRUE)
+  cs <- function(a) { # along columns of a: window sums of half-width k
+    z <- rbind(0, apply(a, 2, cumsum)); n <- nrow(a)
+    hi <- pmin(seq_len(n) + k, n) + 1L; lo <- pmax(seq_len(n) - k, 1L)
+    z[hi, , drop = FALSE] - z[lo, , drop = FALSE]
+  }
+  as.vector(cs(t(cs(m))))   # nc x nr, so column-major order is the row-major order of the raster
 }
