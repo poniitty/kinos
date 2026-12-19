@@ -73,9 +73,23 @@ reconstruct_snow <- function(ls) {
   }
   acb <- ac_for(k_best)
   msg("Pixel SD %.2f, time-scale multiplier %.2f", acb$sd[["pixel"]], acb$ell_scale)
-  if (nrow(configs) > 1 && (acb$sd[["pixel"]] %in% range(configs$pixel_sd) || acb$ell_scale %in% range(configs$ell_scale)))
-    warning("The tuned assimilation setting is at the edge of the grid (tune_pixel_sd, tune_ell_scale): ",
-            "consider widening it", call. = FALSE)
+  # at the edge of the grid: warn only if the edge setting is clearly (> 1 %) better than its neighbour inside
+  if (nrow(configs) > 1) {
+    cb <- crit$brier[match(seq_len(nrow(configs)), crit$k)]
+    edge_gain <- function(v, vals, other, other_v) {
+      if (length(vals) < 2 || !(v %in% range(vals))) return(0)
+      sv <- sort(vals); nb <- if (v == sv[1]) sv[2] else sv[length(sv) - 1]
+      k_nb <- which(configs[[other]] == other_v & configs[[if (other == "ell_scale") "pixel_sd" else "ell_scale"]] == nb)
+      if (!length(k_nb)) return(0)
+      1 - min(crit$brier) / cb[k_nb[1]]
+    }
+    g <- max(edge_gain(acb$sd[["pixel"]], unique(configs$pixel_sd), "ell_scale", acb$ell_scale),
+             edge_gain(acb$ell_scale, unique(configs$ell_scale), "pixel_sd", acb$sd[["pixel"]]))
+    if (g > 0.01)
+      warning(sprintf("The tuned assimilation setting is at the edge of the grid and %.1f %% better than its neighbour ", 100 * g),
+              "(tune_pixel_sd, tune_ell_scale): consider widening it", call. = FALSE)
+    else if (g > 0) msg("  (at the edge of the grid, but only %.2f %% better than its neighbour inside: the score has levelled off)", 100 * g)
+  }
 
   # ---- final fit per year with all observations
   mpar <- list(min_run = s$metrics$min_run_days, start_month = ssn$start, seasonal = ssn$regime != "aseasonal")

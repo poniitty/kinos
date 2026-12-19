@@ -1,7 +1,7 @@
 # kinos (development version)
 
 * Wider default tuning grid of the reconstruction: pixel SD 0.8-12.8 and time-scale multiplier
-  0.125-2 (5 x 5 settings; Kilpisjarvi ended at the edge of the 4 x 4 grid).
+  0.125-2 (5 x 5 settings; Kilpisjarvi ended at the edge of the 4 x 4 grid). The edge warning now comes only when the edge setting is more than 1 % better than its neighbour inside the grid; otherwise a message says the score has levelled off.
 * Skill against a baseline: `model/cv.csv` now gives the Brier score of the out-of-fold model, that
   of each pixel's normal season (its monthly climatology from the training years) and the skill score
   1 - B / B0; `model/skill.csv` by season (onset, melt) and by melt timing of the pixels (terciles of
