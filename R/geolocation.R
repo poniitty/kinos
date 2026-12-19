@@ -34,7 +34,29 @@
 #'   landscapes give flat surfaces, and in mostly cloudy scenes the few clear pixels say little);
 #' * no informative fingerprint (cloudy, little overlap, a reference that varies between years): the
 #'   scene is kept, whatever its tier.
-#' References are first built from all Tier 1 scenes, then rebuilt from the Tier 1 scenes that passed.
+#' References are first built from all Tier 1 scenes, then rebuilt from the Tier 1 scenes that passed
+#' unshifted.
+#'
+#' **Terrain shading** (`terrain = TRUE`, needs the site's DEM: `predictors/COPDEM.tif`, or
+#' `ALOSDEM.tif` of earlier snowman versions). An independent reference that does not depend on other
+#' images: the cosine of the solar incidence angle on the DEM at the scene's sun position (from its
+#' acquisition time). Under snow and at low sun the brightness of a scene follows it closely (green
+#' band where the clear part is mostly snow, near infrared otherwise; both high-pass filtered), which is
+#' where the fingerprints are weakest (snow patterns differ between years). It is searched up to
+#' `max_far_km` (Tier 2 TM scenes can be 1-2 km off, far beyond `max_search_px`). A terrain peak counts
+#' when it is `terrain_z` robust standard deviations above the rest of the correlation surface, reaches
+#' `terrain_min_r` and is not at the edge of the search. Then:
+#' * a peak farther than `max_shift`, for the sensors in `far_sensors` (Landsat 4-5 TM: in the tests,
+#'   clouds and valley fog in Landsat 8 scenes gave false far peaks, while all real km-scale
+#'   displacements were TM scenes): the scene is displaced when the fingerprints, searched around the
+#'   terrain offset, match there (`far_match`; their best shift is used) or the terrain peak is very
+#'   strong (`far_z`; the terrain offset is used). Without that confirmation the place of the scene is
+#'   unknown and it fails ("displaced, place unconfirmed"). A scene the fingerprints place clearly in
+#'   place (`min_match`) stays in place;
+#' * a peak within `max_shift`: the scene is in place and kept even when the fingerprints are flat;
+#'   its near shift is taken from the fingerprints, or from the terrain when they are untested.
+#' Without a terrain peak (high sun on snow-free ground, clouds) the fingerprint decisions above apply.
+#' The column `evidence` says which test decided.
 #'
 #' Needs the raw images (`imagery/*GMT.tif`) next to the classifications: run it before the images are
 #' deleted. Sentinel-2 scenes are not checked (their geolocation is accurate).
@@ -51,6 +73,11 @@
 #' @param min_px,min_ref_sd,min_rel When a fingerprint counts (see Details).
 #' @param min_gain Correlation gain needed to register a shift.
 #' @param sample_step Every `sample_step`th pixel in rows and columns is compared.
+#' @param terrain Use the terrain-shading match (see Details).
+#' @param max_far_km Largest shift (km) searched by the terrain match.
+#' @param terrain_z,terrain_min_r When a terrain peak counts (see Details).
+#' @param far_sensors Sensors (file name prefixes) whose scenes may be registered beyond `max_search_px`.
+#' @param far_match,far_z Confirmation of a displacement found by the terrain (see Details).
 #' @param workers Parallel R processes (default: `threads` of the settings).
 #' @return The landscape, invisibly; the result is in `geolocation.csv` in its folder (read it with
 #'   [read_geolocation()]).
@@ -59,7 +86,9 @@ check_geolocation <- function(ls, min_r0 = 0.3, max_shift = 3, max_search_px = 1
                               min_distinct_far = 0.05, min_match = 0.6, min_clear = 0.4,
                               ref_days = c(ndvi = 20, ndsi = 10, nir = 15), min_px = 1000,
                               min_ref_sd = c(ndvi = 0.05, ndsi = 0.05, nir = 0.02), min_rel = 0.5,
-                              min_gain = 0.02, sample_step = 2, workers = NULL) {
+                              min_gain = 0.02, sample_step = 2, terrain = TRUE, max_far_km = 2.1,
+                              terrain_z = 8, terrain_min_r = 0.15, far_sensors = c("LT04", "LT05"),
+                              far_match = 0.5, far_z = 20, workers = NULL) {
   check_landscape(ls)
   sc <- read_csv_any(ls$scene_table)
   sc$date <- as.Date(sc$date)
@@ -99,6 +128,31 @@ check_geolocation <- function(ls, min_r0 = 0.3, max_shift = 3, max_search_px = 1
   clear_share <- colMeans(!is.na(Fm$nir))
   rm(vals)
 
+  # ---- terrain shading: an independent reference (the DEM), searched far
+  res_m <- terra::res(tmpl)[1]
+  Mf <- min(round(max_far_km * 1000 / res_m), floor(min(nr, nc) / 3))
+  dem_file <- site_dem(ls$site_dir)
+  SH <- NULL
+  if (isTRUE(terrain) && !is.null(dem_file) && Mf > max_shift) {
+    cen <- terra::project(terra::vect(matrix(c(mean(as.vector(terra::ext(tmpl))[1:2]), mean(as.vector(terra::ext(tmpl))[3:4])), 1),
+                                      crs = terra::crs(tmpl)), "EPSG:4326")
+    ll <- terra::crds(cen)[1, ]
+    sp <- sun_position(landsat_time(sc$file), ll[[1]], ll[[2]])
+    sjobs <- lapply(seq_len(nrow(sc)), function(k) c(jobs[[k]], list(sun_elev = sp$elev[k], sun_az = sp$az[k])))
+    msg("%s: terrain-shading match of %d scenes (%s; shifts up to %d px = %.1f km)", ls$site_name, nrow(sc),
+        basename(dem_file), Mf, Mf * res_m / 1000)
+    SH <- run_parallel(sjobs, geo_shade_scene, workers, dem_file = dem_file, max_far = Mf, max_shift = max_shift)
+    gs <- function(name) vapply(SH, function(t) if (is.null(t[[name]])) NA_real_ else as.numeric(t[[name]]), numeric(1))
+    SH <- data.frame(sh_r0 = gs("sh_r0"), sh_near = gs("sh_near"), sh_ndx = gs("sh_ndx"), sh_ndy = gs("sh_ndy"),
+                     sh_best = gs("sh_best"), sh_dx = gs("sh_dx"), sh_dy = gs("sh_dy"), sh_z = gs("sh_z"),
+                     sh_band = vapply(SH, `[[`, "", "sh_band"), sun_elev = gs("sun_elev"))
+    SH$sig <- !is.na(SH$sh_z) & SH$sh_z >= terrain_z & SH$sh_best >= terrain_min_r &
+      pmax(abs(SH$sh_dx), abs(SH$sh_dy)) < Mf - 1
+    SH$far <- SH$sig & pmax(abs(SH$sh_dx), abs(SH$sh_dy)) > max_shift
+  } else if (isTRUE(terrain)) {
+    msg("%s: no DEM (predictors/COPDEM.tif or ALOSDEM.tif): fingerprints only", ls$site_name)
+  }
+
   cc <- function(a, b) {
     ok <- !is.na(a) & !is.na(b)
     if (sum(ok) < 50) return(NA_real_)
@@ -125,7 +179,8 @@ check_geolocation <- function(ls, min_r0 = 0.3, max_shift = 3, max_search_px = 1
   run_tests <- function(which_k, refs) {
     sj <- lapply(which_k, function(k) {
       rf <- Filter(Negate(is.null), lapply(stats::setNames(fp, fp), function(f) reference(f, k, refs)))
-      c(jobs[[k]], list(refs = rf))
+      ce <- if (!is.null(SH) && SH$far[k]) c(SH$sh_dx[k], SH$sh_dy[k]) else NULL
+      c(jobs[[k]], list(refs = rf, centre = ce))
     })
     todo <- vapply(sj, function(j) length(j$refs) > 0, logical(1))
     out <- vector("list", length(which_k))
@@ -147,27 +202,68 @@ check_geolocation <- function(ls, min_r0 = 0.3, max_shift = 3, max_search_px = 1
     rbest <- ifelse(displaced, rf, rn)
     reg <- (displaced | in_place) & (dx != 0 | dy != 0) & (rbest - r0) >= min_gain
     reg[is.na(reg)] <- FALSE
+    how <- ifelse(displaced, "fingerprint, displaced", ifelse(in_place | flat, "fingerprint", ""))
+    if (!is.null(SH)) {
+      S <- SH[idx, ]
+      strong_place <- tested & in_place & rn >= min_match           # the fingerprint clearly in place
+      # terrain: displaced beyond the fingerprint search (only sensors whose scenes can be that far
+      # off: in the tests, clouds and valley fog in Landsat 8 scenes gave false far peaks), or
+      # confirming the place
+      t_far <- S$far & !strong_place & sat[idx] %in% far_sensors
+      t_near <- S$sig & !S$far
+      # displaced: confirmed by the fingerprints around the terrain offset (they compare the same season
+      # and are sharper: their best shift there is used) or by a very strong terrain peak; a far terrain
+      # peak without that confirmation leaves the place of the scene unknown, and it fails
+      rc <- g("rc")
+      use_fp <- t_far & is.finite(rc) & rc >= far_match
+      conf <- use_fp | (t_far & S$sh_z >= far_z)
+      unconf <- t_far & !conf
+      t_far <- t_far & conf
+      dx[t_far] <- ifelse(use_fp, g("cdx"), S$sh_dx)[t_far]; dy[t_far] <- ifelse(use_fp, g("cdy"), S$sh_dy)[t_far]
+      rbest[t_far] <- ifelse(use_fp, rc, S$sh_best)[t_far]
+      reg[t_far] <- TRUE; ok[t_far] <- TRUE; displaced[t_far] <- TRUE; flat[t_far] <- FALSE
+      how[t_far] <- ifelse(use_fp[t_far], "terrain + fingerprint, displaced", "terrain, displaced")
+      ok[unconf] <- FALSE; reg[unconf] <- FALSE; displaced[unconf] <- FALSE; flat[unconf] <- FALSE
+      how[unconf] <- "terrain, displaced but unconfirmed"
+      # in place by the terrain: kept; with no fingerprint result the terrain's near shift is used
+      ok[t_near] <- TRUE
+      no_fp <- t_near & !(displaced | in_place)
+      dx[no_fp] <- S$sh_ndx[no_fp]; dy[no_fp] <- S$sh_ndy[no_fp]; rbest[no_fp] <- S$sh_near[no_fp]
+      reg[no_fp] <- (dx[no_fp] != 0 | dy[no_fp] != 0) & (S$sh_near[no_fp] - S$sh_r0[no_fp]) >= min_gain
+      how[t_near] <- ifelse(no_fp[t_near], "terrain", paste0(how[t_near], " + terrain"))
+      flat[t_near] <- FALSE
+      tested <- tested | (S$sig %in% TRUE)
+      reg[is.na(reg)] <- FALSE
+    }
     list(tested = tested, r0 = r0, rbest = rbest, dx = dx, dy = dy, ok = ok, reg = reg, flat = flat,
-         displaced = displaced, r0f = t(vapply(T, function(t) if (is.null(t)) rep(NA_real_, 3) else t$r0_fp[fp], numeric(3))))
+         displaced = displaced, how = how,
+         r0f = t(vapply(T, function(t) if (is.null(t)) rep(NA_real_, 3) else t$r0_fp[fp], numeric(3))))
   }
   msg("%s: testing the scenes", ls$site_name)
   t1 <- which(tier == "T1")
   d1 <- decide(run_tests(t1, tier == "T1"), t1)
-  refs <- tier == "T1"; refs[t1[!d1$ok]] <- FALSE
+  refs <- tier == "T1"; refs[t1[!d1$ok | d1$reg]] <- FALSE      # failed or shifted scenes are no reference
   d <- decide(run_tests(seq_len(nrow(sc)), refs), seq_len(nrow(sc)))
 
-  reason <- ifelse(!d$tested, "untested", ifelse(!d$ok, "no match with its place",
+  reason <- ifelse(!d$tested, "untested", ifelse(!d$ok & d$how == "terrain, displaced but unconfirmed",
+                   "displaced, place unconfirmed", ifelse(!d$ok, "no match with its place",
                    ifelse(d$displaced & d$reg, "displaced, registered", ifelse(d$flat, "weak match, kept",
-                   ifelse(d$reg, "registered", "")))))
+                   ifelse(d$reg, "registered", ""))))))
   res <- data.frame(file = sc$file, date = sc$date, sensor = sat, tier = tier,
                     r0 = round(d$r0, 3), r0_ndvi = round(d$r0f[, 1], 3), r0_ndsi = round(d$r0f[, 2], 3),
                     r0_nir = round(d$r0f[, 3], 3), rbest = round(d$rbest, 3), best_dx = d$dx, best_dy = d$dy,
                     snow_free = round(snow_free, 3), clear = round(clear_share, 3), ok = d$ok, reason = reason,
-                    shift_x = ifelse(d$reg, d$dx, 0L), shift_y = ifelse(d$reg, d$dy, 0L))
+                    evidence = d$how, shift_x = ifelse(d$reg, d$dx, 0L), shift_y = ifelse(d$reg, d$dy, 0L))
+  if (!is.null(SH)) {
+    res$sun_elev <- round(SH$sun_elev, 1); res$terrain_band <- SH$sh_band
+    res$terrain_r0 <- round(SH$sh_r0, 3); res$terrain_r <- round(SH$sh_best, 3)
+    res$terrain_dx <- SH$sh_dx; res$terrain_dy <- SH$sh_dy; res$terrain_z <- round(SH$sh_z, 1)
+  }
   utils::write.csv(res, out_file, row.names = FALSE)
   tb <- table(paste(res$sensor, res$tier), ifelse(!d$tested, "untested", ifelse(res$ok, "pass", "fail")))
-  msg("%s: geolocation: %d of %d scenes fail (%d untested), %d registered", ls$site_name,
-      sum(!res$ok), nrow(res), sum(!d$tested), sum(d$reg))
+  msg("%s: geolocation: %d of %d scenes fail (%d untested), %d registered (%d by more than %d px)", ls$site_name,
+      sum(!res$ok), nrow(res), sum(!d$tested), sum(d$reg), sum(d$reg & pmax(abs(res$shift_x), abs(res$shift_y)) > max_search_px),
+      max_search_px)
   if (isTRUE(getOption("kinos.verbose", TRUE))) print(tb)
   invisible(mark_done(ls, "geolocation", n_fail = sum(!res$ok), n_shift = sum(d$reg)))
 }
@@ -242,8 +338,90 @@ geo_shift_scene <- function(job, base, nc, shifts, max_search, max_shift) {
     if (any(is.finite(rr)) && max(rr, na.rm = TRUE) > rfar) { k <- which.max(rr); fx <- fine$dx[k]; fy <- fine$dy[k]; rfar <- rr[k] }
   }
   r0_fp <- stats::setNames(rep(NA_real_, 3), c("ndvi", "ndsi", "nir")); r0_fp[fps] <- R0[-1]
+  # around the offset found by the terrain shading (may lie beyond max_search): every shift within 2
+  # pixels, with cells moved outside the image left out
+  rc <- NA_real_; cdx <- NA_integer_; cdy <- NA_integer_
+  if (!is.null(job$centre)) {
+    nr <- length(X$nir) %/% nc
+    br <- (base - 1) %/% nc + 1; bc <- (base - 1) %% nc + 1
+    comb_safe <- function(dx, dy) {
+      rr <- br + dy; cc2 <- bc + dx
+      idx <- ifelse(rr >= 1 & rr <= nr & cc2 >= 1 & cc2 <= nc, (rr - 1) * nc + cc2, NA)
+      r <- vapply(fps, function(f) cc(X[[f]][idx], job$refs[[f]]$R), numeric(1))
+      ok <- is.finite(r)
+      if (any(ok)) sum(r[ok] * w[ok]) / sum(w[ok]) else NA_real_
+    }
+    cs <- expand.grid(dx = job$centre[1] + -2:2, dy = job$centre[2] + -2:2)
+    rcs <- mapply(comb_safe, cs$dx, cs$dy)
+    if (any(is.finite(rcs))) { k <- which.max(rcs); rc <- rcs[k]; cdx <- as.integer(cs$dx[k]); cdy <- as.integer(cs$dy[k]) }
+  }
   list(r0 = R0[1], rnear = rs[jn], ndx = as.integer(shifts$dx[jn]), ndy = as.integer(shifts$dy[jn]),
-       rfar = rfar, fdx = as.integer(fx), fdy = as.integer(fy), r0_fp = r0_fp)
+       rfar = rfar, fdx = as.integer(fx), fdy = as.integer(fy), r0_fp = r0_fp, rc = rc, cdx = cdx, cdy = cdy)
+}
+
+# Terrain-shading match of one scene: its brightness (green where the clear part is mostly snow, near
+# infrared otherwise; both high-pass filtered at 9 x 9 pixels) correlated with the cosine of the solar
+# incidence angle on the DEM at the scene's sun position, for every shift up to `max_far` pixels at
+# once (masked normalised cross-correlation with FFTs; clouds and image edges are left out of every
+# shift's sums). The shading at cell (row, col) is compared with the content at (row + dy, col + dx): a
+# peak at (dx, dy) means the content is dx columns east and dy rows south of its place, as for the
+# fingerprints. Uses only base R and terra (runs on workers).
+geo_shade_scene <- function(job, dem_file, max_far, max_shift, min_n = 1500) {
+  b <- if (job$oli) c(g = "SR_B3", n = "SR_B5") else c(g = "SR_B2", n = "SR_B4")
+  cl <- terra::rast(job$cls)[[c("snow", "cloud")]]
+  im <- terra::rast(job$img)[[b]]
+  dem <- terra::rast(dem_file)
+  if (!terra::compareGeom(dem, cl, stopOnError = FALSE)) dem <- terra::resample(dem, cl, method = "bilinear")
+  if (!terra::compareGeom(im, cl, stopOnError = FALSE)) im <- terra::resample(im, cl, method = "near")
+  sl <- terra::terrain(dem, "slope", unit = "radians"); as <- terra::terrain(dem, "aspect", unit = "radians")
+  z <- (90 - job$sun_elev) * pi / 180; az <- job$sun_az * pi / 180
+  ci <- cos(z) * cos(sl) + sin(z) * sin(sl) * cos(az - as)
+  hp <- function(r) r - terra::focal(r, w = 9, fun = "mean", na.rm = TRUE)
+  nr <- terra::nrow(cl); nc <- terra::ncol(cl)
+  cv <- terra::values(cl)
+  clear <- !is.na(cv[, "cloud"]) & cv[, "cloud"] < 20
+  snow_share <- if (any(clear)) mean(cv[clear, "snow"] >= 50, na.rm = TRUE) else NA_real_
+  band <- if (!is.na(snow_share) && snow_share >= 0.5) "g" else "n"
+  out <- list(sh_r0 = NA_real_, sh_near = NA_real_, sh_ndx = NA_integer_, sh_ndy = NA_integer_, sh_best = NA_real_,
+              sh_dx = NA_integer_, sh_dy = NA_integer_, sh_z = NA_real_, sh_band = c(g = "green", n = "nir")[[band]],
+              sun_elev = job$sun_elev, snow_share = snow_share)
+  if (sum(clear) < min_n) return(out)
+  x <- im[[b[[band]]]]
+  xv <- terra::values(x, mat = FALSE); xv[!clear] <- NA; terra::values(x) <- xv
+  mat <- function(r) matrix(terra::values(r, mat = FALSE), nr, nc, byrow = TRUE)
+  X <- mat(hp(x)); C <- mat(hp(ci))
+  # zero-padded FFT cross-correlation: xc(P, Q)[dy, dx] = sum over cells of P(r, c) * Q(r + dy, c + dx)
+  P <- stats::nextn(nr + max_far + 1); Q <- stats::nextn(nc + max_far + 1)
+  pad <- function(m) { o <- matrix(0, P, Q); o[seq_len(nr), seq_len(nc)] <- m; o }
+  mx <- !is.na(X); mc <- !is.na(C); X[!mx] <- 0; C[!mc] <- 0
+  F <- function(m) stats::fft(pad(m))
+  fMC <- Conj(F(mc * 1)); fA <- Conj(F(C)); fA2 <- Conj(F(C^2))
+  fMX <- F(mx * 1); fB <- F(X); fB2 <- F(X^2)
+  xc <- function(fp, fq) Re(stats::fft(fp * fq, inverse = TRUE)) / (P * Q)
+  n <- xc(fMC, fMX); Sc <- xc(fA, fMX); Sx <- xc(fMC, fB); Scc <- xc(fA2, fMX); Sxx <- xc(fMC, fB2); Sxc <- xc(fA, fB)
+  lag <- -max_far:max_far
+  iy <- (lag %% P) + 1; ix <- (lag %% Q) + 1
+  sub <- function(m) m[iy, ix]
+  n <- round(sub(n)); Sc <- sub(Sc); Sx <- sub(Sx)
+  num <- sub(Sxc) - Sc * Sx / n
+  den <- sqrt(pmax(sub(Scc) - Sc^2 / n, 0) * pmax(sub(Sxx) - Sx^2 / n, 0))
+  R <- num / den
+  R[n < min_n | !is.finite(R)] <- NA                       # rows: dy, columns: dx
+  if (all(is.na(R))) return(out)
+  k <- which(R == max(R, na.rm = TRUE), arr.ind = TRUE)[1, ]
+  dy <- lag[k[1]]; dx <- lag[k[2]]
+  DY <- matrix(lag, length(lag), length(lag)); DX <- t(DY)
+  away <- pmax(abs(DX - dx), abs(DY - dy)) > 4 & !is.na(R)
+  near <- pmax(abs(DX), abs(DY)) <= max_shift & !is.na(R)
+  out$sh_r0 <- R[max_far + 1, max_far + 1]
+  if (any(near)) {
+    kn <- which(near)[which.max(R[near])]
+    out$sh_near <- R[kn]; out$sh_ndx <- as.integer(DX[kn]); out$sh_ndy <- as.integer(DY[kn])
+  }
+  out$sh_best <- R[k[1], k[2]]; out$sh_dx <- as.integer(dx); out$sh_dy <- as.integer(dy)
+  bg <- R[away]
+  out$sh_z <- (out$sh_best - stats::median(bg)) / max(1.4826 * stats::mad(bg), 1e-3)
+  out
 }
 
 # Apply fun to every element of xs on `workers` separate R processes (sequentially for 1)

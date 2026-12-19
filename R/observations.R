@@ -92,14 +92,28 @@ obs_read_scene <- function(job, sv_file, cells, so) {
     s <- terra::rast(sv_file)
     r <- terra::rast(job$file)
     if (!terra::compareGeom(r, s, stopOnError = FALSE)) r <- terra::resample(r, s, method = "near")
-    cl <- terra::values(r$class, mat = FALSE)
+    nc <- terra::ncol(r); nr <- terra::nrow(r)
+    # a scene whose content is shift_x columns east and shift_y rows south of its place: the content of
+    # cell (row, col) is read at (row + shift_y, col + shift_x). The quality control is done on the
+    # moved scene, so that a displaced scene is compared with the snow variables of its true place.
+    mv <- function(v) {
+      if (job$sx == 0 && job$sy == 0) return(v)
+      rr <- rep(seq_len(nr), each = nc) + job$sy; cc <- rep(seq_len(nc), times = nr) + job$sx
+      inside <- rr >= 1 & rr <= nr & cc >= 1 & cc <= nc
+      out <- v[NA_integer_][seq_along(v)]
+      out[inside] <- v[(rr[inside] - 1) * nc + cc[inside]]
+      out
+    }
+    V4 <- terra::values(r[[c("class", "land", "water", "snow")]])
+    V4 <- apply(V4, 2, mv)
+    cl <- V4[, "class"]
     cl[!is.na(cl) & cl > 3] <- NA
     na_cvr <- mean(is.na(cl))
     snow_cvr <- if (all(is.na(cl))) 0 else mean(cl == 3, na.rm = TRUE)
     cor0 <- function(a, b) { v <- suppressWarnings(stats::cor(a, b, use = "pairwise.complete.obs")); if (is.na(v)) 0.5 else v }
     cor_scd <- cor0(terra::values(s$scd, mat = FALSE), as.numeric(cl == 3))
     cor_wat <- cor0(as.numeric(terra::values(s$esalc, mat = FALSE) == 8), as.numeric(cl == 2))
-    pm <- pmax(terra::values(r$land, mat = FALSE), terra::values(r$water, mat = FALSE), terra::values(r$snow, mat = FALSE))
+    pm <- pmax(V4[, "land"], V4[, "water"], V4[, "snow"])
     avg_cert <- mean(pm[!is.na(cl)], na.rm = TRUE) / 100
     if (is.na(avg_cert)) avg_cert <- 0
     bad_pattern <- cor_scd < 0 & snow_cvr < 0.9 & snow_cvr > 0.01 & cor_wat < 0.8
@@ -109,14 +123,7 @@ obs_read_scene <- function(job, sv_file, cells, so) {
     qc <- data.frame(na_cvr = na_cvr, snow_cvr = snow_cvr, avg_cert = avg_cert, cor_scd = cor_scd,
                      cor_wat = cor_wat, keep = keep, reason = reason)
     if (!keep) return(list(qc = qc, obs = NULL))
-    # a scene whose content is shift_x columns east and shift_y rows south of its place: the content of
-    # cell (row, col) is read at (row + shift_y, col + shift_x)
-    nc <- terra::ncol(r); nr <- terra::nrow(r)
-    rr <- (cells - 1) %/% nc + 1 + job$sy; cc <- (cells - 1) %% nc + 1 + job$sx
-    inside <- rr >= 1 & rr <= nr & cc >= 1 & cc <= nc
-    rc <- ifelse(inside, (rr - 1) * nc + cc, NA)
-    v <- matrix(NA_real_, length(cells), 4, dimnames = list(NULL, c("class", "land", "water", "snow")))
-    v[inside, ] <- as.matrix(terra::values(r[[c("class", "land", "water", "snow")]])[rc[inside], , drop = FALSE])
+    v <- V4[cells, , drop = FALSE]
     tot <- v[, "land"] + v[, "water"] + v[, "snow"]
     clear <- !is.na(v[, "class"]) & v[, "class"] %in% 1:3 & !is.na(tot) & tot > 0
     obs <- data.frame(pix = which(clear), y = v[clear, "snow"] / tot[clear], w = pmin(tot[clear] / 100, 1))

@@ -121,19 +121,31 @@ melt-out, onset and snow days per pixel and year (`sdd_sd`, ...). It costs rough
 
 ## Scene geolocation
 
-Some Landsat scenes, mostly Tier 2 TM, show another place or are several pixels off. Their snow
-classifications still look plausible, because the snowman classifiers also use fixed predictors of
-the place. `check_geolocation()` therefore uses the images themselves. It correlates NDVI, NDSI and
-near-infrared patterns of every scene with a same-season Tier 1 reference over shifts of up to 12
-pixels. Then:
+Some Landsat scenes, mostly Tier 2 TM, show another place or are off by up to a few kilometres. Their
+snow classifications still look plausible, because the snowman classifiers also use fixed predictors
+of the place. `check_geolocation()` therefore uses the images themselves, with two independent
+references:
 
-- scenes in place are kept;
-- shifts of up to 3 px, and good matches farther away ("displaced" scenes), are registered;
-- only scenes that match neither their place nor any nearby position, over a large clear area, are
-  left out.
+- **Fingerprints**: NDVI, NDSI and near-infrared patterns of every scene against a same-season Tier 1
+  reference of other years, over shifts of up to 12 pixels.
+- **Terrain shading**: the scene's brightness against the illumination of the DEM at the scene's own
+  sun position (from its acquisition time), over shifts of up to 2.1 km, computed for all shifts at
+  once with FFTs (about 0.5 s per scene on an 8 km window). Under snow and at low sun this match is
+  strong (r about 0.5-0.65 in place), exactly where the fingerprints are weakest.
 
-High-Arctic Tier 2 scenes are mostly in place. At Adventdalen 16 of 1076 scenes fail, all of them
-visibly another place or garbled.
+Then:
+
+- scenes in place by either test are kept; shifts of up to 3 px are registered;
+- TM scenes displaced farther (terrain peak) are registered when the fingerprints confirm the offset,
+  or the terrain peak is very strong; unconfirmed ones fail;
+- only scenes that match neither their place nor any position, over a large clear area, are left out.
+
+On the 8 km Kilpisjarvi window 19 Landsat 5 scenes are now registered beyond the old 12-pixel search
+(up to 2.2 km): 12 of them failed before, and 7 were kept at the wrong place. The column
+`evidence` of `geolocation.csv` says which test decided.
+
+The DEM is `predictors/COPDEM.tif` (Copernicus GLO-30, written by snowman), or `ALOSDEM.tif` of earlier
+snowman versions.
 
 ## Clean-up
 

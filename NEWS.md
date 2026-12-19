@@ -1,5 +1,15 @@
 # kinos (development version)
 
+* Geolocation: a second, independent test against the terrain shading of the DEM at each scene's sun
+  position (FFT masked cross-correlation, shifts up to `max_far_km` = 2.1 km). TM scenes displaced by
+  up to about 2 km are now registered when the fingerprints confirm the offset (or the terrain peak is
+  very strong); scenes confirmed in place by the terrain are kept even when the fingerprints are flat.
+  Shifted Tier 1 scenes are no longer used as references. New columns: `evidence`, `sun_elev`,
+  `terrain_r0`, `terrain_r`, `terrain_dx`, `terrain_dy`, `terrain_z`.
+* The observation quality control of `prepare_observations()` is done on the moved scene, so that a
+  displaced scene is compared with the snow variables of its true place.
+* The DEM is read from `predictors/COPDEM.tif` (snowman now downloads the Copernicus GLO-30 DEM), or
+  from `ALOSDEM.tif` of earlier snowman versions.
 * Wider default tuning grid of the reconstruction: pixel SD 0.8-12.8 and time-scale multiplier
   0.125-2 (5 x 5 settings; Kilpisjarvi ended at the edge of the 4 x 4 grid). The edge warning now comes only when the edge setting is more than 1 % better than its neighbour inside the grid; otherwise a message says the score has levelled off.
 * Skill against a baseline: `model/cv.csv` now gives the Brier score of the out-of-fold model, that
