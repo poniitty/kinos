@@ -71,8 +71,12 @@ fit_snow_model <- function(ls) {
   fn <- c(colnames(base), "pix_bucket", sprintf("clim_%02d", 1:12))
   params <- utils::modifyList(sm$lgb_params, list(num_threads = s$threads, seed = s$seed,
     monotone_constraints = monotone_vector(fn), monotone_constraints_method = "intermediate"))
+  # sensor offsets (logit) of the observations: 0 unless the sensor correction is on (see sensor_effects())
+  obs$off <- obs_offset(ls, obs)
+  if (any(obs$off != 0)) msg("Sensor correction: observation offsets %.2f to %.2f (logit), %.0f %% non-zero",
+                             min(obs$off), max(obs$off), 100 * mean(obs$off != 0))
   dset <- function(X, rows) lightgbm::lgb.Dataset(X[rows, , drop = FALSE], label = obs$y[rows], weight = obs$w[rows],
-                                                 categorical_feature = "esalc", free_raw_data = FALSE)
+                                                 init_score = obs$off[rows], categorical_feature = "esalc", free_raw_data = FALSE)
   fold_X <- function(bk, clim) cbind(base, pix_bucket = bk$pb[cbind(obs$day, obs$pix)], clim(obs$pix, obs$yi))
 
   # ---- folds: model, its validation curve on the left-out years
@@ -83,7 +87,8 @@ fit_snow_model <- function(ls) {
     clim <- make_climatology(obs[tr, ], n_pix, nY)
     X <- fold_X(bk, clim)
     dtr <- dset(X, tr)
-    dva <- lightgbm::lgb.Dataset.create.valid(dtr, X[te, , drop = FALSE], label = obs$y[te], weight = obs$w[te])
+    dva <- lightgbm::lgb.Dataset.create.valid(dtr, X[te, , drop = FALSE], label = obs$y[te], weight = obs$w[te],
+                                              init_score = obs$off[te])
     m <- lightgbm::lgb.train(params, dtr, nrounds = sm$max_rounds, valids = list(val = dva),
                              early_stopping_rounds = sm$early_stop, verbose = -1)
     curves_cv[[f]] <- unlist(m$record_evals$val[[1]]$eval)
@@ -106,7 +111,7 @@ fit_snow_model <- function(ls) {
     te <- which(obs$fold == f)
     bk <- list(pb = pixel_bucket(W$raw$snowf, W$raw$pdd, pixels$band, fold_bk[[f]]$m, fold_bk[[f]]$f))
     Xte <- as.matrix(fold_X(bk, fold_clim[[f]])[te, , drop = FALSE])
-    oof_p[te] <- stats::predict(fold_models[[f]], Xte, num_iteration = n_rounds)
+    oof_p[te] <- stats::plogis(stats::predict(fold_models[[f]], Xte, num_iteration = n_rounds, type = "raw") + obs$off[te])
     oof_p0[te] <- Xte[cbind(seq_along(te), match(sprintf("clim_%02d", obs$month[te]), colnames(Xte)))]
   }
   cv <- skill_table(obs, oof_p, oof_p0, list(fold = obs$fold))

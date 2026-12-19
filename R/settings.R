@@ -123,7 +123,14 @@ kinos_defaults <- function() list(
                       bagging_freq = 5, lambda_l2 = 1, verbose = -1),
     max_rounds = 3000,
     early_stop = 50,
-    fold_spread = FALSE           # TRUE: also run every fold model for every year (spread = uncertainty)
+    fold_spread = FALSE,          # TRUE: also run every fold model for every year (spread = uncertainty)
+    sensor_correction = FALSE,    # experimental: observations as offsets from what OLI would see (see sensor_effects())
+    sensor_min_scenes = 8,        # usable scenes of each sensor needed to estimate a pair
+    sensor_min_scene_obs = 30,    # transition observations a scene needs to be used
+    sensor_pairs = list(          # sensor group = list(compared with, years both imaged the landscape)
+      OLI2 = list(ref = "OLI", years = c(2022, 2100)),
+      ETM = list(ref = "OLI", years = c(2013, 2022)),
+      TM = list(ref = "ETM", years = c(1999, 2011)))
   ),
   assim = list(
     ell_knots = c(1, 91, 122, 152, 182, 366),   # day of the hydrological year

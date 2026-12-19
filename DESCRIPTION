@@ -15,6 +15,7 @@ RoxygenNote: 7.3.1
 Depends: R (>= 4.1)
 Imports:
     httr2,
+    MASS,
     parallel,
     sf,
     stats,

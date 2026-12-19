@@ -1,5 +1,20 @@
 # kinos (development version)
 
+* Experimental sensor correction (`sensor_effects()`, setting `model$sensor_correction`). TM and ETM+
+  see the landscape more blurred than OLI: on a late-lying patch they see less snow, around it more.
+  `sensor_effects()` compares each sensor with OLI (TM through ETM+) in the years both imaged the
+  landscape, scene by scene against the out-of-fold daily model: a level shift and an edge effect
+  proportional to the pixel's local excess of snowman snow-cover duration over its neighbours. Scenes
+  are the unit (robust regression with year effects), standard errors are calibrated by placebo
+  splits of the OLI scenes, and effects are shrunk to zero unless clearly present. With the correction
+  on, the daily model and the reconstruction describe the snow as OLI would see it, and TM/ETM+
+  observations are compared with it through their sensor's offset. On the test landscapes the edge
+  effect of ETM+ was -0.26 (Kilpisjarvi) and -0.39 (Andoya) logit per 10 days of local excess; TM did
+  not differ from ETM+; level shifts were not significant except a small one at Andoya. With the
+  correction, the remaining ETM+/OLI edge difference fell from -0.34 to -0.10 (Kilpisjarvi) and from
+  -0.48 to -0.05 (Andoya), out-of-fold skill improved slightly, and 1984-2026 trends changed by
+  0.0-0.2 days per decade (most for late-lying patches). Off by default while it is tested further.
+
 * `map_snow()`, `validate_maps()` and `map_trends()` use the distance to the sea or a large lake as a
   predictor, log10(m + 30), capped at `sea_max_km` (50). Sea = connected water of the snowman land
   cover of at least `sea_min_km2` (10), or reaching the raster edge; a sea outside the raster can be

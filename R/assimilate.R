@@ -43,6 +43,7 @@ reconstruct_snow <- function(ls) {
   years <- years[file.exists(lpath(ls, "curves", sprintf("curve_%d.rds", years)))]
   if (!length(years)) stop("No model curves: run fit_snow_model() first")
   obs <- obs[obs$hyear %in% years, ]
+  obs$off <- obs_offset(ls, obs)     # sensor offsets (logit; 0 unless the sensor correction is on)
   curve <- function(y) readRDS(lpath(ls, "curves", sprintf("curve_%d.rds", y))) / 100
   am <- function(P) annual_metrics(P, s$metrics$min_run_days, start_month = ssn$start, seasonal = ssn$regime != "aseasonal")
   msg("%s: anchoring %d years to %d observations", ls$site_name, length(years), nrow(obs))
@@ -131,7 +132,7 @@ reconstruct_snow <- function(ls) {
       }
       size <- function(d) sum(abs(d), na.rm = TRUE)
       base <- year_dev(integer(0))
-      p0 <- stats::plogis(E0[cbind(ob$pix, ob$hday)])
+      p0 <- stats::plogis(E0[cbind(ob$pix, ob$hday)] + (if (is.null(ob$off)) 0 else ob$off))
       sc <- stats::aggregate(cbind(dw = (ob$y - p0) * ob$w, w = ob$w, dayw = ob$hday * ob$w) ~ scene, FUN = sum, data = ob)
       sc$dev <- sc$dw / sc$w; sc$day <- sc$dayw / sc$w
       sc$corroborated <- vapply(seq_len(nrow(sc)), function(i) {
@@ -187,7 +188,7 @@ assim_score_job <- function(job, cluster, configs, ac) {
   do.call(rbind, lapply(seq_len(nrow(configs)), function(k) {
     a <- ac; a$sd[["pixel"]] <- configs$pixel_sd[k]; a$ell_scale <- configs$ell_scale[k]
     f <- assimilate_year(E0, tr, cluster, a)
-    p <- stats::plogis(E0[cbind(te$pix, te$hday)] + f$corr[cbind(te$pix, te$hday)])
+    p <- stats::plogis(E0[cbind(te$pix, te$hday)] + f$corr[cbind(te$pix, te$hday)] + (if (is.null(te$off)) 0 else te$off))
     stats::aggregate(cbind(w, se) ~ set + k, FUN = sum, data = data.frame(set = te$ho, k = k, w = te$w, se = te$w * (p - te$y)^2))
   }))
 }
@@ -278,7 +279,8 @@ fit_levels <- function(E0, ob, cluster, pb, levels, wobs, n_iter, sd_scene) {
   sc <- factor(ob$scene); s <- numeric(nlevels(sc)); sci <- as.integer(sc)
   unit <- list(L = rep(1L, nrow(ob)), C = cluster[ob$pix], P = ob$pix)
   nun <- c(L = 1L, C = K, P = n_pix)
-  eta_obs <- function() E0[cbind(ob$pix, ob$hday)] + X$L[1, ob$hday] + X$C[cbind(unit$C, ob$hday)] +
+  off <- if (is.null(ob$off)) 0 else ob$off      # sensor offsets of the observations (logit)
+  eta_obs <- function() E0[cbind(ob$pix, ob$hday)] + off + X$L[1, ob$hday] + X$C[cbind(unit$C, ob$hday)] +
     X$P[cbind(ob$pix, ob$hday)] + s[sci]
   if (nrow(ob)) for (it in seq_len(n_iter)) {
     for (lv in levels) {
@@ -343,7 +345,7 @@ assimilate_year <- function(E0, ob, cluster, ac) {
   mult <- rep(1, nrow(ob))
   if (nrow(ob)) {
     window <- pmax(ell, rb$support_min_days)
-    res <- ob$y - stats::plogis(E0[cbind(ob$pix, ob$hday)])
+    res <- ob$y - stats::plogis(E0[cbind(ob$pix, ob$hday)] + (if (is.null(ob$off)) 0 else ob$off))
     ps <- group_support(res, ob$w, ob$pix, ob$hday, ob$scene, window)
     cs <- group_support(res, ob$w, cluster[ob$pix], ob$hday, ob$scene, window)
     agrees <- function(sup) !is.na(sup) & sign(sup) == sign(res) & abs(sup) >= rb$support_ratio * abs(res)
