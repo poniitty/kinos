@@ -4,7 +4,7 @@
 \alias{sample_pixels}
 \title{Sample the pixels of a landscape}
 \usage{
-sample_pixels(ls, points = NULL, id_col = NULL)
+sample_pixels(ls, points = NULL, id_col = NULL, n = NULL)
 }
 \arguments{
 \item{ls}{A landscape from \code{\link[=kinos_landscape]{kinos_landscape()}}.}
@@ -12,6 +12,13 @@ sample_pixels(ls, points = NULL, id_col = NULL)
 \item{points}{Optional study points (sf, SpatVector or a vector file), sampled in addition.}
 
 \item{id_col}{Column of \code{points} with their ids.}
+
+\item{n}{Number of random pixels (the late-melting tail included; study points come on top). NULL
+(default): the setting \code{n_random} (1000). Capped at the setting \code{max_random} (10000; raise it
+with \code{kinos_settings(max_random = ...)} if you need more). The later steps (observations, daily
+model, reconstruction) take roughly proportionally longer and more memory. The value used is
+stored in the landscape's settings. Fewer pixels are sampled if the landscape has fewer valid
+cells on the thinned lattice (\code{thin_step}).}
 }
 \value{
 The landscape, invisibly; \code{pixels.rds} and \code{season.csv} in its folder (read the pixels

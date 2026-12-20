@@ -33,4 +33,13 @@ cloud or artificial surfaces). Observations with \code{w < min_label_w} are drop
 \code{geo_weight} (e.g. 0.6), the weight of a tested scene is also scaled by \code{min(1, r0 / geo_weight)}
 (\code{r0}: its correlation with its reference in \code{\link[=check_geolocation]{check_geolocation()}}), so scenes that match their
 place poorly count less.
+
+Shoreline splash (setting \code{shore_filter}): breaking waves and foam at the shore of the sea or a large
+lake are often classified as snow. A snow label at a cell within \code{shore_px} pixels of a large water
+body (\code{shore_min_km2}, or any water body that reaches the edge of the snow-variable raster) is dropped
+when, in the same scene, the land behind the shore (land cells within \code{shore_context_px} pixels,
+outside the shore band) is clear and nearly snow-free (snow share below \code{shore_max_context_snow}) and
+the adjacent water is open (classified as water, not snow). Snow on the shore with snow on the land
+behind it, or on ice-covered water, is kept. With the default pixel buffer (\code{esalc_buffer_px = 1})
+few sampled cells are on the shore, but the rule matters when water and shore cells are sampled.
 }

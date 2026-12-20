@@ -14,16 +14,33 @@ snow_trends(ls, periods = NULL)
 }
 \value{
 The landscape, invisibly; \code{pixel_trends.csv} in its folder: one row per pixel, and per
-series and metric the mean, the trend and its standard error (days per decade), for melt-out also
-the method (\code{ols}, \code{censored}, \verb{mostly survived}, \code{failed}).
+series and metric the mean, the trend and its standard error (days per decade) and whether it is
+usable for the pixel's persistence class, for melt-out also the method (\code{ols}, \code{censored},
+\code{persistent}, \code{failed}); per series the survival share, the persistence class and the survival
+trend (\verb{survive_<series>_trend}, percentage points per decade, and \verb{_p}).
 }
 \description{
 Least-squares trends (days per decade) per pixel, with standard errors that allow for lag-1
 autocorrelation of the residuals. Melt-out of snow that survives the summer is recorded as 367 (a
-ceiling); its trend is then a censored (Tobit) regression, and none is given where the snow survived
-in more than half of the years.
+ceiling).
 }
 \details{
+\strong{Persistent snow.} Each pixel gets a persistence class from the share of years in the period in
+which its snow survived the summer (thresholds: setting \code{trends$persistence}):\tabular{lll}{
+   Class \tab Snow survives in \tab Trends given \cr
+   \code{seasonal} \tab no year \tab melt-out, onset, snow days \cr
+   \code{occasional} \tab up to 20 \% \tab melt-out as a censored (Tobit) regression, onset, snow days, survival \cr
+   \code{frequent} \tab 20-80 \% \tab snow days, survival \cr
+   \code{perennial} \tab 80 \% or more \tab survival \cr
+}
+
+
+A melt-out date that is missing in many years is no basis for a trend, and onset is then mostly the
+day the hydrological year begins; so those trends are left out (\code{NA}, with \verb{_usable} FALSE) where
+the class says so. The survival trend is a logistic regression of the yearly survival (0/1) on the
+year, given as the change of the survival probability in percentage points per decade (average
+marginal effect) with its p-value.
+
 Series and default periods:
 \itemize{
 \item \code{model}: the model-only series over all hindcast years (consistent through time, not anchored to

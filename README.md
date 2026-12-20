@@ -80,8 +80,18 @@ ls <- snow_trends(ls)             # 8. per-pixel trends
 ls <- map_snow(ls)                # 9. annual maps of the landscape
 ls <- map_trends(ls, c(1976, 2026)) # 10. trend maps, masked by snow persistence
 
-# or steps 3-9 at once; finished steps are skipped
+# or steps 3-9 and the analyses below at once; finished steps are skipped
 ls <- run_kinos(ls)
+
+# analyses (fast: seconds to a minute each)
+ls <- model_daily(ls)             # daily snow of the model for every weather year (stored, compressed)
+landscape_snow(ls)                # snow-covered share of the whole landscape per day; its timing and trends
+climate_controls(ls)              # per pixel: winter vs spring, temperature vs snowfall control of melt-out
+thermal_exposure(ls, "recon")     # degree days / radiation of the snow-free period; climate vs snow part
+change_controls(ls)               # where trends and variability are largest (terrain, mean snow)
+kinos_summary(ls)                 # summary/: key numbers, one pixel table, README of all outputs
+r <- downscale_weather(ls, as.Date(c("2020-06-01", "2020-08-31")), fun = "mean")  # T and SW at 30 m
+kn <- collect_summaries("<out_dir>")  # key numbers of many landscapes, long and wide
 
 # driver analyses (optional; each reruns the fitted model with modified weather)
 se <- snow_sensitivity(ls, dT = 1, dP = 0.10)         # response to warmth and to snowfall, control index
@@ -103,6 +113,11 @@ ad <- annual_drivers(ls)                              # model-free cross-check: 
 | `maps/<metric>_annual.tif` | One layer per hydrological year | `terra::rast()` |
 | `maps/trends_<first>_<last>.tif` | Persistence class, survival share and trends, masked by class | `terra::rast()` |
 | `drivers/*.csv` | Sensitivity, trend attribution, annual drivers per pixel | `read.csv()` |
+| `daily/<series>_<year>.rds` | Daily snow probability per pixel (recon, model) | `read_daily_snow()` |
+| `analyses/*.csv` | Landscape snow cover, climate controls, thermal exposure, change and variability | `read.csv()` |
+| `summary/key_numbers.csv` | The main numbers, the same rows for every landscape | `collect_summaries()` |
+| `summary/pixels.csv.gz` | One row per pixel with all its results | `read.csv()` |
+| `summary/README.md` | What every output holds, with units | |
 
 Hydrological years start on 1 September by default and are named by the year they end in. The start
 is detected from the snow climatology, or set in the settings. Melt-out and onset are days of the

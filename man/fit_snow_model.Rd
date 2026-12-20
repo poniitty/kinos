@@ -7,7 +7,13 @@
 fit_snow_model(ls)
 }
 \arguments{
-\item{ls}{A landscape after \code{\link[=prepare_observations]{prepare_observations()}} and \code{\link[=prepare_weather]{prepare_weather()}}.}
+\item{ls}{A landscape after \code{\link[=prepare_observations]{prepare_observations()}} and \code{\link[=prepare_weather]{prepare_weather()}}.
+\strong{Skill.} The out-of-fold predictions are scored against a baseline that knows the pixel's normal
+season but not the weather: its mean snow probability in that calendar month in the training years.
+The skill score \code{1 - Brier / Brier(baseline)} is 0 for no improvement over the normal season and 1 for
+a perfect prediction. \code{model/cv.csv} gives it per year block; \code{model/skill.csv} per season (onset season:
+the first four months of the hydrological year; melt season: months 7-11) and per melt-timing class of
+the pixels (terciles of the long-term snow-cover duration: early, intermediate, late).}
 }
 \value{
 The landscape, invisibly. In its folder: \code{annual_model.csv} (model-only melt-out, onset and

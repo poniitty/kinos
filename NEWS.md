@@ -1,5 +1,34 @@
 # kinos (development version)
 
+## Analyses and packaged outputs
+
+* Daily snow probabilities are stored: `reconstruct_snow()` writes the image-anchored ones
+  (`daily/recon_<year>.rds`), the new `model_daily()` those of the full model for every hindcast year
+  (`daily/model_<year>.rds`); percent, compressed (about 8 MB per landscape of 1000 pixels for 43 + 76
+  years). Read them with `read_daily_snow()`; `clean_kinos(ls, "daily")` removes them.
+* `landscape_snow()`: the share of the whole landscape that is snow-covered, day by day (design-weighted
+  over the pixels), and per year the landscape's snow days, the days its cover falls below 90, 50 and 10 %,
+  the day it reaches 50 % in autumn, the end-of-summer snow and monthly cover, with trends (model, recon
+  and combined series).
+* `climate_controls()`: per pixel, melt-out regressed on accumulation snowfall and temperature and on
+  melt-period warmth and radiation (windows set by the pixel's mean melt-out); Shapley shares of the
+  explained variance (winter against spring, temperature against precipitation and radiation); the
+  melt-out trend explained by each variable's trend; across pixels the relation of all this to elevation,
+  mean snow-cover duration and terrain (cluster-robust weighted least squares) and quintile summaries.
+* `downscale_weather()`: daily temperature (lapse rate) and shortwave radiation (diffuse and direct beam,
+  the beam on the slope by its clear-sky geometry) at 30 m for given dates or summed over a period, on
+  demand.
+* `thermal_exposure()`: degree days and radiation of the snow-free period per pixel and year with the
+  downscaled weather; their trend split into a climate part (mean snow calendar), a snow part (mean
+  weather: the exposure gained or lost by earlier or later snow) and the interaction.
+* `change_controls()`: per pixel the trend and the year-to-year variability of melt-out, onset and snow
+  days, and their relation to terrain and the whole-period mean (not the first years, which would bring
+  regression to the mean; a check is written).
+* `kinos_summary()`: `summary/key_numbers.csv` (the same rows for every landscape), `summary/pixels.csv.gz`
+  (one row per pixel with all results), `summary/landscape_annual.csv` and a `README.md` describing every
+  output. `collect_summaries()` stacks the key numbers of many landscapes (long and wide).
+* `run_kinos()` runs the analyses and the summary at the end (`analyses = TRUE`).
+
 ## Number of sampled pixels as an argument
 
 * `sample_pixels(ls, n = ...)`: the number of random pixels (the late-melting tail included; study

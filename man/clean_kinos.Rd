@@ -10,7 +10,7 @@ clean_kinos(ls, what = "intermediate", dry_run = TRUE, force = FALSE)
 \item{ls}{A landscape from \code{\link[=kinos_landscape]{kinos_landscape()}}.}
 
 \item{what}{One or more of \code{"intermediate"}, \code{"models"}, \code{"observations"}, \code{"imagery"},
-\code{"predictors"}.}
+\code{"predictors"}, \code{"daily"}.}
 
 \item{dry_run}{If \code{TRUE} (default), only lists what would be removed and how much space it takes.}
 
@@ -33,6 +33,8 @@ What can be removed:
 \item \code{"imagery"}: snowman's raw images (\verb{imagery/*.tif}) whose classification exists. Needed by
 \code{\link[=check_geolocation]{check_geolocation()}}, by \code{snowman::calc_predictors()}, by a reclassification and by ruska.
 \item \code{"predictors"}: snowman's predictor rasters (\verb{predictors/}). Needed for a reclassification.
+\item \code{"daily"}: the stored daily snow probabilities (\verb{daily/}, a few tens of MB). Needed by
+\code{\link[=landscape_snow]{landscape_snow()}} and \code{\link[=thermal_exposure]{thermal_exposure()}}; \code{\link[=reconstruct_snow]{reconstruct_snow()}} and \code{\link[=model_daily]{model_daily()}} rebuild them.
 }
 
 The scene table, the classifications, \code{snow_variables.tif}, the geolocation check, the weather and

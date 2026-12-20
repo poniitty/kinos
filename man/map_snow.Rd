@@ -24,7 +24,10 @@ the low-rank method \code{maps/lowrank_components.csv} (the year scores and expl
 Maps the annual melt-out, onset and snow-day sum of the sampled pixels to every valid 30 m cell of
 the landscape, with LightGBM models on the static predictors (elevation, slope, northness,
 eastness, late-spring radiation index, topographic position at ~150 m and ~1 km, snowman snow-cover
-duration, land cover, position).
+duration, land cover, position, and the distance to the sea or a large lake, log10(m + 30), capped
+at \code{sea_max_km}). The sea is water (snowman land cover) in connected areas of at least
+\code{sea_min_km2}, or reaching the raster edge; where the sea lies outside the raster, give it as
+\code{sea_polygons} (a file or sf object, e.g. a coastline) in the \code{maps} settings.
 }
 \details{
 Methods:

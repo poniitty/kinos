@@ -19,6 +19,13 @@ check_geolocation(
   min_rel = 0.5,
   min_gain = 0.02,
   sample_step = 2,
+  terrain = TRUE,
+  max_far_km = 2.1,
+  terrain_z = 8,
+  terrain_min_r = 0.15,
+  far_sensors = c("LT04", "LT05"),
+  far_match = 0.5,
+  far_z = 20,
   workers = NULL
 )
 }
@@ -45,6 +52,16 @@ below this.}
 \item{min_gain}{Correlation gain needed to register a shift.}
 
 \item{sample_step}{Every \code{sample_step}th pixel in rows and columns is compared.}
+
+\item{terrain}{Use the terrain-shading match (see Details).}
+
+\item{max_far_km}{Largest shift (km) searched by the terrain match.}
+
+\item{terrain_z, terrain_min_r}{When a terrain peak counts (see Details).}
+
+\item{far_sensors}{Sensors (file name prefixes) whose scenes may be registered beyond \code{max_search_px}.}
+
+\item{far_match, far_z}{Confirmation of a displacement found by the terrain (see Details).}
 
 \item{workers}{Parallel R processes (default: \code{threads} of the settings).}
 }
@@ -91,7 +108,31 @@ pixels): it shows another place or is garbled. Otherwise it is kept as it is (sm
 landscapes give flat surfaces, and in mostly cloudy scenes the few clear pixels say little);
 \item no informative fingerprint (cloudy, little overlap, a reference that varies between years): the
 scene is kept, whatever its tier.
-References are first built from all Tier 1 scenes, then rebuilt from the Tier 1 scenes that passed.
+References are first built from all Tier 1 scenes, then rebuilt from the Tier 1 scenes that passed
+unshifted.
+}
+
+\strong{Terrain shading} (\code{terrain = TRUE}, needs the site's DEM: \code{predictors/COPDEM.tif}, or
+\code{ALOSDEM.tif} of earlier snowman versions). An independent reference that does not depend on other
+images: the cosine of the solar incidence angle on the DEM at the scene's sun position (from its
+acquisition time). Under snow and at low sun the brightness of a scene follows it closely (green
+band where the clear part is mostly snow, near infrared otherwise; both high-pass filtered), which is
+where the fingerprints are weakest (snow patterns differ between years). It is searched up to
+\code{max_far_km} (Tier 2 TM scenes can be 1-2 km off, far beyond \code{max_search_px}). A terrain peak counts
+when it is \code{terrain_z} robust standard deviations above the rest of the correlation surface, reaches
+\code{terrain_min_r} and is not at the edge of the search. Then:
+\itemize{
+\item a peak farther than \code{max_shift}, for the sensors in \code{far_sensors} (Landsat 4-5 TM: in the tests,
+clouds and valley fog in Landsat 8 scenes gave false far peaks, while all real km-scale
+displacements were TM scenes): the scene is displaced when the fingerprints, searched around the
+terrain offset, match there (\code{far_match}; their best shift is used) or the terrain peak is very
+strong (\code{far_z}; the terrain offset is used). Without that confirmation the place of the scene is
+unknown and it fails ("displaced, place unconfirmed"). A scene the fingerprints place clearly in
+place (\code{min_match}) stays in place;
+\item a peak within \code{max_shift}: the scene is in place and kept even when the fingerprints are flat;
+its near shift is taken from the fingerprints, or from the terrain when they are untested.
+Without a terrain peak (high sun on snow-free ground, clouds) the fingerprint decisions above apply.
+The column \code{evidence} says which test decided.
 }
 
 Needs the raw images (\verb{imagery/*GMT.tif}) next to the classifications: run it before the images are

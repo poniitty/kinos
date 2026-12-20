@@ -2,15 +2,18 @@
 #'
 #' Runs the steps in order and skips those already done (unless `redo`): [check_geolocation()]
 #' (Landsat, while the raw images exist), [sample_pixels()], [prepare_observations()], [get_weather()],
-#' [prepare_weather()], [fit_snow_model()], [reconstruct_snow()], [snow_trends()] and [map_snow()].
+#' [prepare_weather()], [fit_snow_model()], [reconstruct_snow()], [snow_trends()], [map_snow()] and the
+#' analyses ([model_daily()], [landscape_snow()], [climate_controls()], [thermal_exposure()],
+#' [change_controls()]) with their summary ([kinos_summary()]).
 #' Nothing is deleted; use [clean_kinos()] when all work on the data is done.
 #'
 #' @param ls A landscape from [kinos_landscape()].
 #' @param redo Steps to run again even if done (names as in `ls$steps`), or `TRUE` for all.
 #' @param maps Make the annual maps.
+#' @param analyses Run the analyses and write the summary.
 #' @return The landscape, invisibly.
 #' @export
-run_kinos <- function(ls, redo = character(0), maps = TRUE) {
+run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE) {
   check_landscape(ls)
   todo <- function(step) isTRUE(redo) || step %in% redo || is.null(ls$steps[[step]])
   if (ls$sensor == "landsat" && todo("geolocation")) {
@@ -26,5 +29,15 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE) {
   if (todo("reconstruction")) ls <- reconstruct_snow(ls)
   if (todo("trends")) ls <- snow_trends(ls)
   if (maps && todo("maps")) ls <- map_snow(ls)
+  if (analyses && todo("summary")) {
+    if (todo("model_daily")) ls <- model_daily(ls)
+    landscape_snow(ls)
+    climate_controls(ls)
+    thermal_exposure(ls, "recon")
+    thermal_exposure(ls, "model")
+    change_controls(ls)
+    kinos_summary(ls)
+    ls <- load_landscape(ls$dir)
+  }
   invisible(ls)
 }

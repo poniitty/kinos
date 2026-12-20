@@ -7,7 +7,17 @@
 reconstruct_snow(ls)
 }
 \arguments{
-\item{ls}{A landscape after \code{\link[=fit_snow_model]{fit_snow_model()}}.}
+\item{ls}{A landscape after \code{\link[=fit_snow_model]{fit_snow_model()}}.
+\strong{Uncertainty} (optional, setting \code{n_samples}, e.g. 20): the corrections are drawn \code{n_samples} times
+from their approximate posterior (Gaussian at the fit, levels drawn independently), the annual
+metrics are computed for every draw, and their standard deviations are kept (\code{sdd_sd}, \code{onset_sd},
+\code{scd_sd}). The cost is roughly \code{n_samples} times that of the final fit.
+
+\strong{Model skill by melt timing} (\code{model/skill_melt_timing.csv}): per class of early, intermediate and
+late melting pixels (terciles of the snowman snow-cover duration), the error of the out-of-fold model
+melt-out against the image-anchored one (mean absolute error, bias), the correlation of the class's
+yearly mean anomalies between model and reconstruction, and the correlation of the class's yearly
+anomalies with those of the other classes (do they vary together from year to year?).}
 }
 \value{
 The landscape, invisibly; \code{annual_recon.csv.gz} (melt-out, onset and snow-day sum per pixel

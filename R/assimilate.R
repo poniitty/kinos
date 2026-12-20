@@ -199,6 +199,8 @@ assim_final_job <- function(job, cluster, pix, ac, mpar) {
   f <- assimilate_year(E0, ob, cluster, ac)
   P <- matrix(NA_real_, n_pix, 366); P[, seq_len(T)] <- stats::plogis(E0[, seq_len(T)] + f$corr)
   a <- am(P); a$sdd_raw <- a$sdd
+  # the anchored daily probabilities (landscape_snow(), thermal_exposure())
+  store_daily(dirname(dirname(job$file)), "recon", job$y, P)
   P0 <- matrix(NA_real_, n_pix, 366); P0[, seq_len(T)] <- stats::plogis(E0[, seq_len(T)])
   a0 <- am(P0); a$sdd_model <- a0$sdd; a$scd_model <- a0$scd
   ob$r <- if (nrow(ob)) f$r else numeric(0)
@@ -228,7 +230,7 @@ par_jobs <- function(jobs, fun, threads = 1, ...) {
   if (threads == 1) return(lapply(jobs, fun, ...))
   helpers <- c("assimilate_year", "fit_levels", "prior_bands", "prior_times", "tridiag_solve", "tridiag_sample",
                "sample_corrections", "season_ell",
-               "group_support", "annual_metrics", "snow_season", "melt_bounds", "%||%")
+               "group_support", "annual_metrics", "snow_season", "melt_bounds", "%||%", "store_daily", "daily_file")
   ns <- environment(par_jobs)
   env <- new.env(parent = globalenv())
   for (h in helpers) { f <- get(h, envir = ns); environment(f) <- globalenv(); assign(h, f, envir = env) }
