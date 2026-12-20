@@ -67,7 +67,8 @@ set_setting <- function(s, name, value) {
 
 kinos_defaults <- function() list(
   pixels = list(
-    n_random = 1000,              # stratified random pixels
+    n_random = 1000,              # stratified random pixels (the late-melting tail included)
+    max_random = 10000,           # ceiling of n_random: run time and memory of the later steps grow with it
     strata = list(elevation = 5, scd = 5, northness = 3),   # classes per stratification variable
     late_tail = list(quantile = 0.95, n = 100),             # separate stratum: latest-melting 5 % (snowbeds)
     thin_step = 3,                # random pixels only on every 3rd row and column (>= 90 m apart)

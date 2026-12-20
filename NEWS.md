@@ -1,5 +1,14 @@
 # kinos (development version)
 
+## Number of sampled pixels as an argument
+
+* `sample_pixels(ls, n = ...)`: the number of random pixels (the late-melting tail included; study
+  points come on top). NULL (default) keeps the setting `n_random` (1000). Capped at the new setting
+  `max_random` (10000), which can be raised with `kinos_settings(max_random = ...)`. The value used is
+  stored in the landscape's settings.
+* The late-melting tail is at most a tenth of the sample (unchanged for the default 1000 pixels: 100).
+* A message says when the thinned lattice has fewer valid cells than asked for.
+
 * Experimental sensor correction (`sensor_effects()`, setting `model$sensor_correction`). TM and ETM+
   see the landscape more blurred than OLI: on a late-lying patch they see less snow, around it more.
   `sensor_effects()` compares each sensor with OLI (TM through ETM+) in the years both imaged the

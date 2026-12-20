@@ -19,11 +19,28 @@
 #' @param ls A landscape from [kinos_landscape()].
 #' @param points Optional study points (sf, SpatVector or a vector file), sampled in addition.
 #' @param id_col Column of `points` with their ids.
+#' @param n Number of random pixels (the late-melting tail included; study points come on top). NULL
+#'   (default): the setting `n_random` (1000). Capped at the setting `max_random` (10000; raise it
+#'   with `kinos_settings(max_random = ...)` if you need more). The later steps (observations, daily
+#'   model, reconstruction) take roughly proportionally longer and more memory. The value used is
+#'   stored in the landscape's settings. Fewer pixels are sampled if the landscape has fewer valid
+#'   cells on the thinned lattice (`thin_step`).
 #' @return The landscape, invisibly; `pixels.rds` and `season.csv` in its folder (read the pixels
 #'   with [read_pixels()]).
 #' @export
-sample_pixels <- function(ls, points = NULL, id_col = NULL) {
+sample_pixels <- function(ls, points = NULL, id_col = NULL, n = NULL) {
   check_landscape(ls)
+  cap <- ls$settings$pixels$max_random
+  if (is.null(cap)) cap <- kinos_defaults()$pixels$max_random
+  if (!is.null(n)) {
+    if (length(n) != 1 || !is.finite(n) || n < 1) stop("`n` must be one positive number")
+    ls$settings$pixels$n_random <- as.integer(round(n))
+  }
+  if (ls$settings$pixels$n_random > cap) {
+    msg("%d random pixels asked for; capped at max_random = %d (raise it with kinos_settings(max_random = ...))",
+        ls$settings$pixels$n_random, cap)
+    ls$settings$pixels$n_random <- as.integer(cap)
+  }
   s <- ls$settings; sp <- s$pixels
   set.seed(s$seed)
   L <- landscape_layers(ls)
@@ -62,8 +79,9 @@ sample_pixels <- function(ls, points = NULL, id_col = NULL) {
   V$stratum[in_tail] <- max(V$stratum, na.rm = TRUE) + 1L
   cand <- which(valid & V$row %% sp$thin_step == 0 & V$col %% sp$thin_step == 0 & !(V$cell %in% pts$cell))
   cand_tail <- cand[in_tail[cand]]
-  if (length(cand_tail) < sp$late_tail$n) cand_tail <- which(in_tail & !(V$cell %in% pts$cell))
-  pick_tail <- if (length(cand_tail) <= sp$late_tail$n) cand_tail else sample(cand_tail, sp$late_tail$n)
+  n_tail <- min(sp$late_tail$n, ceiling(sp$n_random / 10))   # at most a tenth of the sample
+  if (length(cand_tail) < n_tail) cand_tail <- which(in_tail & !(V$cell %in% pts$cell))
+  pick_tail <- if (length(cand_tail) <= n_tail) cand_tail else sample(cand_tail, n_tail)
   cand <- cand[!in_tail[cand]]
   n_main <- max(0, sp$n_random - length(pick_tail))
   st <- split(cand, V$stratum[cand])
@@ -74,6 +92,9 @@ sample_pixels <- function(ls, points = NULL, id_col = NULL) {
     rest <- setdiff(cand, pick)
     pick <- c(pick, rest[sample.int(length(rest), min(length(rest), n_main - length(pick)))])
   }
+  if (length(pick) < n_main)
+    msg("Only %d random pixels available on the thinned lattice (thin_step = %d) instead of %d",
+        length(pick) + length(pick_tail), sp$thin_step, sp$n_random)
   pick <- c(pick, pick_tail)
   n_valid_str <- table(V$stratum[valid]); n_pick_str <- table(V$stratum[pick])
   rnd <- data.frame(cell = V$cell[pick], point_id = NA_character_, type = rep("random", length(pick)))
