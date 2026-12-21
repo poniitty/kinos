@@ -49,6 +49,11 @@ kinos_summary <- function(ls) {
     add("model", "skill_oof", cv$skill[cv$years == "all"], "", description = "Brier skill against the pixel climatology")
   }
 
+  if (!is.null(info$forest_mask)) {
+    add("landscape", "forest_mask", match(info$forest_mask, c("forest", "treeline", "none")), "",
+        description = paste0("1 forest, 2 treeline, 3 none (used: ", info$forest_mask, ")"))
+    add("landscape", "water_mask", as.numeric(isTRUE(info$water_mask)), "", description = "1 water left out")
+  }
   tl <- a("treeline.csv")
   if (!is.null(tl)) {
     add("landscape", "treeline_detected", as.numeric(tl$detected[1]), "", description = "an elevational forest line was found and the forest belt masked")

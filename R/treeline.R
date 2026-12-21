@@ -24,8 +24,9 @@
 #' least `min_tundra_share` of the land above the line.
 #' Otherwise nothing is masked (`detected = FALSE`, with the reason).
 #'
-#' With `kinos_settings(pixels = list(treeline = list(mask = TRUE)))` [sample_pixels()] runs it and
-#' samples only above the line (and so do the maps and the snow-cover area of [landscape_snow()]).
+#' With `kinos_settings(forest_mask = "treeline")` [sample_pixels()] runs it and samples only above the
+#' line, forest above it included (and so do the maps, the snow-cover area of [landscape_snow()] and
+#' the other analyses); where no line is found, the forest is masked instead.
 #'
 #' @param ls A landscape (snowman's `snow_variables.tif` with elevation and land cover).
 #' @param write Write `results/treeline.csv` (parameters, line at the main aspects, checks),
@@ -141,8 +142,7 @@ find_treeline <- function(ls, write = TRUE, ...) {
 
 # the tundra mask (cells, TRUE above the line) for the sampling and the maps, or NULL (no mask)
 treeline_cells <- function(ls, recompute = FALSE) {
-  st <- ls$settings$pixels$treeline
-  if (!isTRUE(st$mask)) return(NULL)
+  if (!identical(forest_mask_of(ls), "treeline")) return(NULL)
   f <- rfile(ls, "tundra.tif")
   if (recompute || !file.exists(f)) {
     tl <- find_treeline(ls)
@@ -154,4 +154,13 @@ treeline_cells <- function(ls, recompute = FALSE) {
     v <- terra::values(terra::rast(f), mat = FALSE)
   }
   v %in% 1
+}
+
+# the forest mask asked for: "forest", "treeline" or "none" (older settings: treeline$mask, esalc_exclude)
+forest_mask_of <- function(ls) {
+  sp <- ls$settings$pixels
+  fm <- sp$forest_mask
+  if (isTRUE(sp$treeline$mask)) return("treeline")
+  if (is.null(fm)) return(if (1 %in% sp$esalc_exclude) "forest" else "none")      # landscapes made before the setting
+  match.arg(fm, c("forest", "treeline", "none"))
 }

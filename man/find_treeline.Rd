@@ -42,6 +42,7 @@ forest among the land cells beyond the transition (more than half its width abov
 least \code{min_tundra_share} of the land above the line.
 Otherwise nothing is masked (\code{detected = FALSE}, with the reason).
 
-With \code{kinos_settings(pixels = list(treeline = list(mask = TRUE)))} \code{\link[=sample_pixels]{sample_pixels()}} runs it and
-samples only above the line (and so do the maps and the snow-cover area of \code{\link[=landscape_snow]{landscape_snow()}}).
+With \code{kinos_settings(forest_mask = "treeline")} \code{\link[=sample_pixels]{sample_pixels()}} runs it and samples only above the
+line, forest above it included (and so do the maps, the snow-cover area of \code{\link[=landscape_snow]{landscape_snow()}} and
+the other analyses); where no line is found, the forest is masked instead.
 }

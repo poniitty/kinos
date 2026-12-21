@@ -40,7 +40,7 @@ test_that("the treeline is found where forest gives way with elevation, aspect-d
   tl2 <- suppressMessages(find_treeline(f$ls, margin_m = 50, write = FALSE))
   expect_gt(tl2$params$tundra_share, p$tundra_share)
   # the mask in the sample: no pixel well below the line
-  ls <- f$ls; ls$settings$pixels$treeline$mask <- TRUE
+  ls <- f$ls; ls$settings$pixels$forest_mask <- "treeline"
   ls <- suppressMessages(sample_pixels(ls))
   px <- read_pixels(ls)
   zt <- f$ztl[px$cell]
@@ -52,7 +52,34 @@ test_that("no forest, no treeline: nothing masked", {
   tl <- suppressMessages(find_treeline(f$ls))
   expect_false(tl$detected)
   expect_match(tl$params$reason, "lowland forest share")
-  ls <- f$ls; ls$settings$pixels$treeline$mask <- TRUE
+  ls <- f$ls; ls$settings$pixels$forest_mask <- "treeline"
   ls <- suppressMessages(sample_pixels(ls))
   expect_equal(nrow(read_pixels(ls)), 200)
+})
+
+test_that("forest and water masks: forest, treeline, none; water on or off", {
+  f <- fake_treeline_site()
+  r <- terra::rast(f$ls$snow_vars); lc <- terra::values(r$esalc, mat = FALSE)
+  # forest (default): no forest pixel sampled
+  ls <- suppressMessages(sample_pixels(f$ls)); px <- read_pixels(ls)
+  expect_equal(ls$detected$info$forest_mask, "forest")
+  expect_false(any(lc[px$cell] == 1))
+  # treeline: forest above the line may be sampled, nothing well below it
+  ls <- f$ls; ls$settings$pixels$forest_mask <- "treeline"
+  ls <- suppressMessages(sample_pixels(ls)); px <- read_pixels(ls)
+  expect_equal(ls$detected$info$forest_mask, "treeline")
+  expect_lt(mean(px$elev < f$ztl[px$cell] - 100), 0.01)
+  # none: a warning, forest pixels sampled
+  ls <- f$ls; ls$settings$pixels$forest_mask <- "none"
+  expect_warning(ls <- suppressMessages(sample_pixels(ls)), "not reliable under a canopy")
+  expect_true(any(lc[read_pixels(ls)$cell] == 1))
+  # treeline without a treeline: back to the forest mask
+  g <- fake_treeline_site(forest = FALSE)
+  ls <- g$ls; ls$settings$pixels$forest_mask <- "treeline"
+  expect_message(ls <- sample_pixels(ls), "forest is masked instead")
+  expect_equal(ls$detected$info$forest_mask, "forest")
+  # water off: a warning
+  ls <- f$ls; ls$settings$pixels$water_mask <- FALSE
+  expect_warning(suppressMessages(sample_pixels(ls)), "ice dynamics")
+  expect_error(kinos_settings(forest_mask = "trees") |> (function(s) forest_mask_of(list(settings = s)))(), "should be one of")
 })

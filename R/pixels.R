@@ -6,8 +6,17 @@
 #' lattice (every `thin_step`th row and column). The latest-melting tail (top 5 % of snow-cover
 #' duration by default) is a separate stratum with a fixed number of pixels. Pixels of excluded land
 #' cover (and those within `esalc_buffer_px` pixels of it) and near glacier outlines are not sampled.
-#' With `pixels = list(treeline = list(mask = TRUE))`, neither are those below an elevational treeline
-#' ([find_treeline()]; only where a clear one is found).
+#'
+#' Masks (settings of the `pixels` group, used by every later step: maps, snow-covered area, analyses):
+#' * `forest_mask = "forest"` (default): WorldCover forest is left out;
+#' * `"treeline"`: the land below an elevational treeline ([find_treeline()]) is left out, forest above
+#'   it kept; where no clear treeline is found, the forest is left out instead;
+#' * `"none"`: no forest mask (with a warning: under a canopy, evergreen conifers above all, kinos is not
+#'   reliable);
+#' * `water_mask = TRUE` (default): water is left out; `FALSE` keeps it, with a warning that kinos has
+#'   not been built or validated for ice dynamics.
+#' Cropland and built-up land (`esalc_exclude`) are always left out, all with a buffer of
+#' `esalc_buffer_px` pixels.
 #'
 #' Static context per pixel: elevation, slope, northness, eastness, a late-spring clear-sky
 #' radiation index, topographic position at ~150 m and ~1 km, snow-cover duration, land cover and
@@ -127,7 +136,8 @@ sample_pixels <- function(ls, points = NULL, id_col = NULL, n = NULL) {
   pixels$band <- as.integer(floor((pixels$elev - z0) / bm) + 1)
   info <- list(lon = L$lonlat[[1]], lat = L$lonlat[[2]], crs = terra::crs(L$stack), extent = e,
                z_bands = z0 + (seq_len(max(pixels$band)) - 0.5) * bm, n_clusters = K,
-               mean_elev = mean(V$elev[valid]), n_valid = sum(valid), n_cells = L$n_cells)
+               mean_elev = mean(V$elev[valid]), n_valid = sum(valid), n_cells = L$n_cells,
+               forest_mask = L$forest_mask, water_mask = L$water_mask)
 
   # ---- season regime
   ssn <- detect_season(L$sv, valid, info$lat, s)
@@ -205,10 +215,27 @@ landscape_layers <- function(ls, buffer_px = ls$settings$pixels$esalc_buffer_px,
   rc <- terra::rowColFromCell(stack, V$cell); V$row <- rc[, 1]; V$col <- rc[, 2]
   xy <- terra::xyFromCell(stack, V$cell); V$x <- xy[, 1]; V$y <- xy[, 2]
 
-  excl <- V$esalc %in% sp$esalc_exclude
+  # land-cover classes left out: the forest (unless the treeline or no mask is asked for), water (unless
+  # water_mask = FALSE) and the further classes of esalc_exclude; older settings give them all there
+  fm <- forest_mask_of(ls)
+  tc <- if (fm == "treeline") treeline_cells(ls, recompute = recompute_treeline) else NULL
+  if (fm == "treeline" && is.null(tc)) {
+    if (recompute_treeline) msg("Forest mask: no clear treeline, so the forest is masked instead")
+    fm <- "forest"
+  }
+  water <- if (is.null(sp$water_mask)) 8 %in% sp$esalc_exclude else isTRUE(sp$water_mask)
+  ex_cls <- unique(c(setdiff(sp$esalc_exclude, if (is.null(sp$forest_mask)) integer(0) else c(1, 8)),
+                     if (fm == "forest") 1, if (water) 8))
+  if (recompute_treeline) {
+    if (fm == "none") warning("forest_mask = \"none\": forest pixels are sampled, but kinos is not reliable under a canopy ",
+                              "(the ground is hidden from the satellite, evergreen conifers above all)", call. = FALSE)
+    if (!water) warning("water_mask = FALSE: lakes and sea are sampled, but the kinos workflow has not been built ",
+                        "or validated for ice dynamics", call. = FALSE)
+  }
+  excl <- V$esalc %in% ex_cls
   near <- excl
   if (isTRUE(buffer_px > 0)) {
-    bcls <- sp$esalc_buffer_classes %||% sp$esalc_exclude
+    bcls <- sp$esalc_buffer_classes %||% ex_cls
     er <- terra::rast(elev, vals = as.numeric(V$esalc %in% bcls))
     near <- excl | terra::values(terra::focal(er, w = 2 * buffer_px + 1, fun = "max", na.rm = TRUE))[, 1] == 1
   }
@@ -227,12 +254,12 @@ landscape_layers <- function(ls, buffer_px = ls$settings$pixels$esalc_buffer_px,
     msg("Glacier outlines: %d valid cells within %d m excluded", sum(valid & ng), sp$glacier_buffer_m)
     valid <- valid & !ng
   }
-  tc <- treeline_cells(ls, recompute = recompute_treeline)
   if (!is.null(tc)) {
     if (recompute_treeline) msg("Treeline: %d valid cells below the line excluded", sum(valid & !tc))
     valid <- valid & tc
   }
-  list(sv = sv, stack = stack, V = V, valid = valid, lonlat = lonlat, n_cells = sum(!is.na(V$elev) & inside))
+  list(sv = sv, stack = stack, V = V, valid = valid, lonlat = lonlat, n_cells = sum(!is.na(V$elev) & inside),
+       forest_mask = fm, water_mask = water)
 }
 
 # ---- sun geometry -----------------------------------------------------------------------------------

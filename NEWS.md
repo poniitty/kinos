@@ -19,8 +19,13 @@
   the images also the model error).
 * `find_treeline()`: the elevational treeline from WorldCover forest and elevation (aspect of the
   hillside, gentle planar trend), drawn conservatively; used only where the forest-tundra transition
-  is clear. `pixels = list(treeline = list(mask = TRUE))` samples only the tundra above it (and the
-  maps and snow-covered area follow); `results/tundra.gpkg` holds the tundra polygons.
+  is clear; `results/tundra.gpkg` holds the tundra polygons.
+* Masks: `forest_mask = "forest"` (default; WorldCover forest left out), `"treeline"` (land below the
+  treeline left out, forest above it kept; back to `"forest"` where no treeline is found) or `"none"`
+  (warning: not reliable under a canopy); `water_mask = TRUE` (default; `FALSE` warns that ice
+  dynamics are outside what kinos was built and validated for). They apply to the sampling and so to
+  the maps, the snow-covered area and all analyses; `esalc_exclude` now holds the further classes
+  (cropland, built-up).
 
 ## Analyses and packaged outputs
 

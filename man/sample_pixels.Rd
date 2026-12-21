@@ -31,10 +31,21 @@ so that rare classes such as late snowbeds are well represented). Random pixels 
 lattice (every \code{thin_step}th row and column). The latest-melting tail (top 5 \% of snow-cover
 duration by default) is a separate stratum with a fixed number of pixels. Pixels of excluded land
 cover (and those within \code{esalc_buffer_px} pixels of it) and near glacier outlines are not sampled.
-With \code{pixels = list(treeline = list(mask = TRUE))}, neither are those below an elevational treeline
-(\code{\link[=find_treeline]{find_treeline()}}; only where a clear one is found).
 }
 \details{
+Masks (settings of the \code{pixels} group, used by every later step: maps, snow-covered area, analyses):
+\itemize{
+\item \code{forest_mask = "forest"} (default): WorldCover forest is left out;
+\item \code{"treeline"}: the land below an elevational treeline (\code{\link[=find_treeline]{find_treeline()}}) is left out, forest above
+it kept; where no clear treeline is found, the forest is left out instead;
+\item \code{"none"}: no forest mask (with a warning: under a canopy, evergreen conifers above all, kinos is not
+reliable);
+\item \code{water_mask = TRUE} (default): water is left out; \code{FALSE} keeps it, with a warning that kinos has
+not been built or validated for ice dynamics.
+Cropland and built-up land (\code{esalc_exclude}) are always left out, all with a buffer of
+\code{esalc_buffer_px} pixels.
+}
+
 Static context per pixel: elevation, slope, northness, eastness, a late-spring clear-sky
 radiation index, topographic position at ~150 m and ~1 km, snow-cover duration, land cover and
 position. Pixels are grouped into clusters of similar, nearby pixels that share year anomalies in

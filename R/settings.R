@@ -75,13 +75,16 @@ kinos_defaults <- function() list(
     n_clusters = 15,              # groups of similar pixels that share year anomalies
     cluster_xy_weight = 0.5,      # weight of location in the clustering
     cluster_scd_weight = 2,       # extra weight of snow-cover duration (melt timing) in the clustering
-    esalc_exclude = c(1, 4, 5, 8),   # land-cover classes (snowman esalc) left out
+    forest_mask = "forest",       # "forest" (WorldCover forest left out), "treeline" (the land below an elevational
+                                  # treeline left out; forest above it kept; "forest" where no treeline is found) or "none"
+    water_mask = TRUE,            # water left out (FALSE: lake and sea ice are not what kinos was built or validated for)
+    esalc_exclude = c(4, 5),      # further land-cover classes (snowman esalc) left out: cropland, built-up
     esalc_buffer_px = 1,          # also cells within this many pixels of those classes (mixed pixels)
     esalc_buffer_classes = NULL,  # classes buffered (NULL = all excluded classes)
     glacier_polygons = NULL,      # optional glacier outlines (file or sf); else the land-cover class
     glacier_buffer_m = 150,       # also exclude this far from an outline
-    # only the tundra above an elevational treeline (find_treeline()); nothing is masked where no clear line is found
-    treeline = list(mask = FALSE,
+    # the elevational treeline of forest_mask = "treeline" (find_treeline())
+    treeline = list(mask = FALSE,         # (older setting; same as forest_mask = "treeline")
                     level = 0.5,          # line where the forest share falls to this fraction of the lowland share
                     margin_m = 25,        # line lowered by this much (tundra is rather kept than lost)
                     smooth_m = 300,       # hillside scale of the aspect
