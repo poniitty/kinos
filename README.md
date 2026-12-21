@@ -93,6 +93,7 @@ landscape_snow(ls)                # snow-covered share of the whole landscape pe
 climate_controls(ls)              # per pixel: winter vs spring, temperature vs snowfall control of melt-out
 thermal_exposure(ls, "recon")     # degree days / radiation of the snow-free period; climate vs snow part
 thermal_exposure(ls, "model")     # the same over all weather years
+snow_continuity(ls)               # how continuous the snow cover is: continuous / intermittent / ephemeral
 change_controls(ls)               # where trends and variability are largest (terrain, mean snow)
 kinos_summary(ls)                 # summary/: key numbers, one pixel table, README of all outputs
 p <- read_daily_snow(ls, "recon", 2020)  # daily snow probability, pixel x day of the hydrological year
@@ -116,7 +117,7 @@ ls <- sensor_effects(ls)                              # TM / ETM+ / OLI-2 differ
 | `results/annual_recon.csv.gz`, `annual_model.csv.gz` | Melt-out, onset and snow days per pixel and year | `read_annual()` |
 | `results/pixel_trends.csv` | Per pixel: mean, trend and SE per metric and series; persistence class, survival trend | `read.csv()` |
 | `results/maps/` | Annual maps (`<metric>_annual.tif`), trend maps (`trends_<first>_<last>.tif`), validation | `terra::rast()` |
-| `results/maps/snow_summary.tif` | Decadal and 1991-2020 means, means of chosen years, trends of 1951-, 1984-, 2000- and your period, year-to-year variability, climate controls; layers listed in `snow_summary_layers.csv` | `terra::rast()` |
+| `results/maps/snow_summary.tif` | Decadal and 1991-2020 means, means of chosen years, trends (least squares and Theil-Sen) of 1951-, 1984-, 2000- and your period, year-to-year variability, climate controls, snow continuity, share of years without snow; layers listed in `snow_summary_layers.csv` | `terra::rast()` |
 | `results/climate_controls_*`, `exposure_*`, `change_*` | The analyses | `read.csv()` |
 | `results/treeline.csv`, `tundra.gpkg`, `tundra.tif` | Treeline and the tundra above it (with the treeline mask) | `sf::st_read()` |
 | `results/drivers/` | Sensitivity, trend attribution, annual drivers | `read.csv()` |
@@ -139,9 +140,27 @@ kinos_settings(forest_mask = "none")      # no forest mask (warning: kinos is no
 kinos_settings(water_mask = FALSE)        # keep water (warning: not built or validated for lake and sea ice)
 ```
 
-`find_treeline(ls)` estimates the treeline from WorldCover and the elevation. The line follows the
+`find_treeline(ls)` estimates the treeline from WorldCover and the elevation, and accepts it only
+when it is a climatically controlled line: a sharp transition with forest along most of it. Patchy
+forest (plantations, remnants) gives "no climatically controlled treeline in the area", and nothing
+is masked. The line follows the
 hillside aspect and tilts gently across the landscape, and it is drawn conservatively (rather tundra
 kept than lost). It writes `results/treeline.csv` and the tundra polygons to `results/tundra.gpkg`.
+
+## Comparable trends
+
+Trends are given as least-squares slopes (with autocorrelation-adjusted standard errors) and as
+Theil-Sen slopes with the Mann-Kendall z, per decade. Melt-out and onset trends are given only where
+they mean the same as elsewhere:
+
+- the snow melts in at least 80 % of the years (where it survives the summer in up to 20 % of the
+  years, the melt-out trend is a censored fit; more often, only snow-day and survival trends);
+- a lasting snow season forms every year (else melt-out and onset are undefined in some years and
+  their trends would rest on the snowy years: left out, `trends$max_absent`).
+
+Snow-day trends are kept in both cases. Where the snow comes and goes over the winter
+(`snow_continuity()` class intermittent or ephemeral), melt-out and onset are defined but weak:
+compare snow days between such landscapes.
 
 ## Humidity
 

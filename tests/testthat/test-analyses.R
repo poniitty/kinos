@@ -29,6 +29,14 @@ test_that("the analyses and the summary run on a synthetic landscape", {
   sd2000 <- sum(w * an$scd[an$hyear == 2000][match(px$pix, an$pix[an$hyear == 2000])])
   expect_equal(a$snow_days[a$hyear == 2000], sd2000, tolerance = 2)
   expect_true(all(c("combined", "recon", "model") %in% lsn$trends$series))
+  expect_true(all(c("sen_per_decade", "sen_lo", "sen_hi", "mk_z") %in% names(lsn$trends)))
+
+  co <- suppressMessages(snow_continuity(ls, "recon", map = FALSE))
+  expect_equal(nrow(co$pixels), nrow(read_pixels(ls)))
+  expect_true(all(co$pixels$cont >= 0 & co$pixels$cont <= 1, na.rm = TRUE))
+  expect_true(co$summary$class %in% c("continuous", "intermittent", "ephemeral"))
+  expect_equal(co$summary$share_continuous + co$summary$share_intermittent + co$summary$share_ephemeral, 1, tolerance = 1e-8)
+  expect_true(file.exists(file.path(ls$dir, "results", "continuity_summary_recon.csv")))
 
   cc <- suppressMessages(climate_controls(ls, "combined"))
   expect_true(nrow(cc$pixels) > 50)

@@ -18,11 +18,22 @@
 #' the hillside aspect (south-facing slopes usually reach higher) and changes smoothly across the
 #' landscape, not every forest patch.
 #'
-#' The line is used only when the transition is clear: lowland forest share at least `min_forest`, a
-#' transition no wider than `max_width_m` (10-90 % of the fitted curve), at most `max_forest_above`
-#' forest among the land cells beyond the transition (more than half its width above the line), and at
-#' least `min_tundra_share` of the land above the line.
-#' Otherwise nothing is masked (`detected = FALSE`, with the reason).
+#' The line is used only when it is a climatically controlled treeline, not the edge of patchy forest
+#' (plantations, clearings, remnants after grazing or burning):
+#' * lowland forest share at least `min_forest` (else: no forest, `status` "no forest");
+#' * a sharp transition: no wider than `max_width_m` (10-90 % of the fitted curve);
+#' * forest along the whole line: forest nearby (a forest share of at least `near_share` within
+#'   `near_m`) in at least `min_belt_coverage` of the land in the belt `belt_m` below the line, and a
+#'   forest share in that belt at least `min_belt_ratio` of the lowland share;
+#' * elevation and aspect explain the forest pattern (McFadden R2 at least `min_r2`);
+#' * at most `max_forest_above` forest among the land cells beyond the transition (more than half its
+#'   width above the line), and at least `min_tundra_share` of the land above the line.
+#' Otherwise there is no climatically controlled treeline in the area: nothing is masked, no tundra
+#' polygons are written, and the treeline numbers are left out of the summary (`detected = FALSE`,
+#' `status` "no climatic treeline", with the reason). `block_support` (share of the `block_km` blocks
+#' crossed by the line where forest reaches up to it) is reported, not tested. On the test landscapes
+#' the forest-nearby share was 0.84-0.85 at real treelines (Kilpisjarvi, Andoya) and 0.60-0.74 for
+#' simulated plantations; their transitions were 140-144 m and 175-390 m wide.
 #'
 #' With `kinos_settings(forest_mask = "treeline")` [sample_pixels()] runs it and samples only above the
 #' line, forest above it included (and so do the maps, the snow-cover area of [landscape_snow()] and
@@ -56,11 +67,18 @@ find_treeline <- function(ls, write = TRUE, ...) {
   V$x <- (xy[, 1] - mean(xy[, 1])) / 10000; V$y <- (xy[, 2] - mean(xy[, 2])) / 10000   # per 10 km
   L <- V[V$land & is.finite(V$z) & !is.na(V$f), ]
   out <- list(detected = FALSE, reason = "", params = NULL, tundra = NULL, polygons = NULL)
-  fail <- function(reason, params = data.frame()) {
+  fail <- function(reason, params = data.frame(), status = "no climatic treeline") {
     out$reason <- reason
-    p <- cbind(data.frame(detected = FALSE, reason = reason), params)
-    if (write) utils::write.csv(p, rpath(ls, "treeline.csv"), row.names = FALSE)
-    msg("%s: no clear elevational treeline (%s): no pixels masked", ls$site_name, reason)
+    p <- cbind(data.frame(detected = FALSE, status = status, reason = reason), params)
+    if (write) {
+      utils::write.csv(p, rpath(ls, "treeline.csv"), row.names = FALSE)
+      unlink(c(rfile(ls, "tundra.tif"), rfile(ls, "tundra.gpkg")))   # no line, no tundra polygons of an earlier run
+    }
+    if (status == "no forest") {
+      msg("%s: no forest to form a treeline (%s): treeline analyses left out", ls$site_name, reason)
+    } else {
+      msg("%s: no climatically controlled treeline in the area (%s): treeline analyses left out", ls$site_name, reason)
+    }
     out$params <- p
     invisible(out)
   }
@@ -73,7 +91,8 @@ find_treeline <- function(ls, write = TRUE, ...) {
   # the decline is fitted from the band of the most forest upwards: below it the lowlands can hold
   # mires, fields or coast with less forest, which would blur the transition
   z_peak <- 50 * as.numeric(names(bs)[big][which.max(bs[big])])
-  if (m < st$min_forest) return(fail(sprintf("lowland forest share %.2f < %.2f", m, st$min_forest), data.frame(lowland_share = m)))
+  if (m < st$min_forest) return(fail(sprintf("lowland forest share %.2f < %.2f", m, st$min_forest), data.frame(lowland_share = m),
+                                      status = "no forest"))
   m <- min(m, 0.999)
   # fit on a sample of the land cells
   set.seed(1)
@@ -103,6 +122,29 @@ find_treeline <- function(ls, write = TRUE, ...) {
   beyond <- L$z >= L$ztl + st$margin_m + width / 2
   forest_beyond <- if (sum(beyond) >= 100) mean(L$f[beyond]) else NA_real_
   tundra_share <- mean(above)
+  # is it a climatic treeline? (a) the forest reaches up to the line: the forest share in the belt just
+  # below it, relative to the lowland share; (b) the step from forest to tundra recurs across the
+  # landscape: share of the blocks crossed by the line where it does; (c) elevation and aspect explain
+  # the forest pattern above the lowlands (McFadden R2 against a constant share)
+  belt <- L$z < L$ztl & L$z >= L$ztl - st$belt_m
+  belt_ratio <- if (sum(belt) >= 100) mean(L$f[belt]) / m else NA_real_
+  bk <- 1000 * st$block_km
+  blk <- paste(floor(L$x * 10000 / bk), floor(L$y * 10000 / bk))
+  cnt <- function(sel) tapply(sel, blk, sum)
+  nb <- cnt(belt); nby <- cnt(beyond)
+  fb <- tapply(L$f & belt, blk, sum) / pmax(nb, 1); fy <- tapply(L$f & beyond, blk, sum) / pmax(nby, 1)
+  span <- nb >= st$block_min_cells & nby >= st$block_min_cells
+  sup <- span & fb >= st$min_belt_ratio * m & fy <= 2 * st$max_forest_above
+  n_span <- sum(span); block_support <- if (n_span) sum(sup) / n_span else NA_real_
+  # (d) the belt is forested along the whole line: share of belt cells with forest nearby (forest share
+  # of at least near_share within near_m), i.e. the line runs along forest edges, not through moorland
+  kr <- max(3, 2 * round(st$near_m / r) + 1)
+  fr <- terra::focal(terra::ifel(land, lc == 1, NA), w = kr, fun = "mean", na.rm = TRUE)
+  near <- terra::values(fr, mat = FALSE)[as.integer(rownames(L))]
+  belt_coverage <- if (sum(belt) >= 100) mean(near[belt] >= st$near_share, na.rm = TRUE) else NA_real_
+  p_fit <- pmin(pmax(m * stats::plogis(as.vector(X %*% b)), 1e-9), 1 - 1e-9)
+  p0 <- mean(S$f)
+  r2 <- 1 - fit$value / -sum(ifelse(S$f, log(p0), log(1 - p0)))
   D0 <- data.frame(n = c(0, 0.25, -0.25, 0, 0), e = c(0, 0, 0, 0.25, -0.25), x = 0, y = 0)
   zl <- ztl(D0)
   params <- data.frame(lowland_share = m, fit_from_m = z_peak, a = b[1], b_elev_per_100m = b[2], b_northness = b[3], b_eastness = b[4],
@@ -110,8 +152,16 @@ find_treeline <- function(ls, write = TRUE, ...) {
                        z_ref = z0, width_m = width, level = st$level, margin_m = st$margin_m,
                        z_mean = mean(L$ztl), z_flat = zl[1], z_north = zl[2], z_south = zl[3], z_east = zl[4], z_west = zl[5],
                        forest_share_above = forest_above, forest_share_beyond = forest_beyond,
+                       belt_ratio = belt_ratio, belt_coverage = belt_coverage, blocks_crossed = n_span,
+                       block_support = block_support, r2 = r2,
                        tundra_share = tundra_share, n_land_cells = nrow(L))
-  if (width > st$max_width_m) return(fail(sprintf("transition %.0f m wide > %.0f m", width, st$max_width_m), params))
+  if (width > st$max_width_m) return(fail(sprintf("forest thins out over %.0f m of elevation (> %.0f m): no sharp line", width, st$max_width_m), params))
+  if (!is.finite(belt_coverage) || belt_coverage < st$min_belt_coverage)
+    return(fail(sprintf("forest nearby along only %.0f %% of the belt below the line (< %.0f %%): patchy forest (plantations, remnants), not a line",
+                        100 * belt_coverage, 100 * st$min_belt_coverage), params))
+  if (!is.finite(belt_ratio) || belt_ratio < st$min_belt_ratio)
+    return(fail(sprintf("forest share just below the line only %.2f of the lowland share (< %.2f)", belt_ratio, st$min_belt_ratio), params))
+  if (r2 < st$min_r2) return(fail(sprintf("elevation and aspect explain little of the forest pattern (R2 %.2f < %.2f)", r2, st$min_r2), params))
   if (!is.finite(forest_beyond) || forest_beyond > st$max_forest_above)
     return(fail(sprintf("forest share beyond the transition %.2f > %.2f", forest_beyond, st$max_forest_above), params))
   if (tundra_share < st$min_tundra_share) return(fail(sprintf("tundra share %.2f < %.2f", tundra_share, st$min_tundra_share), params))
@@ -127,7 +177,7 @@ find_treeline <- function(ls, write = TRUE, ...) {
   pol <- sf::st_simplify(pol, dTolerance = r / 2)
   pol$area_km2 <- round(as.numeric(sf::st_area(pol)) / 1e6, 4)
   pol <- pol[, "area_km2"]
-  params <- cbind(data.frame(detected = TRUE, reason = ""), params)
+  params <- cbind(data.frame(detected = TRUE, status = "climatic treeline", reason = ""), params)
   if (write) {
     utils::write.csv(params, rpath(ls, "treeline.csv"), row.names = FALSE)
     terra::writeRaster(tundra, rpath(ls, "tundra.tif"), overwrite = TRUE, datatype = "INT1U", gdal = "COMPRESS=DEFLATE")

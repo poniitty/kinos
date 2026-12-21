@@ -36,11 +36,24 @@ rather kept than lost; forest cells left above it are excluded by the land cover
 the hillside aspect (south-facing slopes usually reach higher) and changes smoothly across the
 landscape, not every forest patch.
 
-The line is used only when the transition is clear: lowland forest share at least \code{min_forest}, a
-transition no wider than \code{max_width_m} (10-90 \% of the fitted curve), at most \code{max_forest_above}
-forest among the land cells beyond the transition (more than half its width above the line), and at
-least \code{min_tundra_share} of the land above the line.
-Otherwise nothing is masked (\code{detected = FALSE}, with the reason).
+The line is used only when it is a climatically controlled treeline, not the edge of patchy forest
+(plantations, clearings, remnants after grazing or burning):
+\itemize{
+\item lowland forest share at least \code{min_forest} (else: no forest, \code{status} "no forest");
+\item a sharp transition: no wider than \code{max_width_m} (10-90 \% of the fitted curve);
+\item forest along the whole line: forest nearby (a forest share of at least \code{near_share} within
+\code{near_m}) in at least \code{min_belt_coverage} of the land in the belt \code{belt_m} below the line, and a
+forest share in that belt at least \code{min_belt_ratio} of the lowland share;
+\item elevation and aspect explain the forest pattern (McFadden R2 at least \code{min_r2});
+\item at most \code{max_forest_above} forest among the land cells beyond the transition (more than half its
+width above the line), and at least \code{min_tundra_share} of the land above the line.
+Otherwise there is no climatically controlled treeline in the area: nothing is masked, no tundra
+polygons are written, and the treeline numbers are left out of the summary (\code{detected = FALSE},
+\code{status} "no climatic treeline", with the reason). \code{block_support} (share of the \code{block_km} blocks
+crossed by the line where forest reaches up to it) is reported, not tested. On the test landscapes
+the forest-nearby share was 0.84-0.85 at real treelines (Kilpisjarvi, Andoya) and 0.60-0.74 for
+simulated plantations; their transitions were 140-144 m and 175-390 m wide.
+}
 
 With \code{kinos_settings(forest_mask = "treeline")} \code{\link[=sample_pixels]{sample_pixels()}} runs it and samples only above the
 line, forest above it included (and so do the maps, the snow-cover area of \code{\link[=landscape_snow]{landscape_snow()}} and

@@ -203,8 +203,10 @@ clamp_metric <- function(P, v) {
 #' Trend maps from the annual maps, masked by snow persistence
 #'
 #' Per 30 m cell of the annual maps of [map_snow()]: the share of years in which the snow survived the
-#' summer, the persistence class (see [snow_trends()]), and the trends of melt-out, onset and snow-day
-#' sum (days per decade), each given only where the persistence class allows it.
+#' summer, the persistence class (see [snow_trends()]), the share of years without a lasting snow
+#' season, and the trends of melt-out, onset and snow-day sum (days per decade), each given only where
+#' the persistence class allows it; melt-out and onset trends also only where a snow season formed in
+#' every year (setting `trends$max_absent`).
 #'
 #' The survival share is mapped from the sampled pixels' own shares (combined series, same period) with
 #' a LightGBM model on the static predictors, as the annual melt-out maps smooth the day-367 values of
@@ -214,13 +216,17 @@ clamp_metric <- function(P, v) {
 #' @param ls A landscape after [map_snow()].
 #' @param period `c(first, last)` hydrological years; default: all mapped years.
 #' @param chunk Approximate number of cells read at a time.
+#' @param sen Also the Theil-Sen slopes (median of the pairwise slopes between years; about 2 minutes
+#'   per 450 000 cells and 76 years on one core).
 #' @return The landscape, invisibly; `results/maps/trends_<first>_<last>.tif` with layers `persistence` (1
-#'   seasonal, 2 occasional, 3 frequent, 4 perennial), `survive_share`, `sdd_trend`, `onset_trend`,
-#'   `scd_trend`.
+#'   seasonal, 2 occasional, 3 frequent, 4 perennial), `survive_share`, `absent_share` (mapped like the
+#'   survival share), `sdd_trend`, `onset_trend`,
+#'   `scd_trend` (least squares) and with `sen` `sdd_sen`, `onset_sen`, `scd_sen` (Theil-Sen), all in
+#'   days per decade.
 #' @export
-map_trends <- function(ls, period = NULL, chunk = 50000L) {
+map_trends <- function(ls, period = NULL, chunk = 50000L, sen = TRUE) {
   check_landscape(ls)
-  r <- trend_raster(ls, period, chunk)
+  r <- trend_raster(ls, period, chunk, sen)
   period <- attr(r, "period")
   fo <- rpath(ls, "maps", sprintf("trends_%d_%d.tif", period[1], period[2]))
   write_atomic(r, fo, function(x, ff) terra::writeRaster(x, ff, datatype = "FLT4S", overwrite = TRUE, filetype = "GTiff",
@@ -229,7 +235,7 @@ map_trends <- function(ls, period = NULL, chunk = 50000L) {
 }
 
 # the trend layers of map_trends() for one period (SpatRaster, attribute "period")
-trend_raster <- function(ls, period = NULL, chunk = 50000L) {
+trend_raster <- function(ls, period = NULL, chunk = 50000L, sen = TRUE) {
   if (!requireNamespace("lightgbm", quietly = TRUE)) stop("map_trends() needs the lightgbm package")
   f <- function(v) rfile(ls, "maps", paste0(v, "_annual.tif"))
   if (!all(file.exists(f(c("sdd", "onset", "scd"))))) stop("run map_snow() first")
@@ -252,9 +258,22 @@ trend_raster <- function(ls, period = NULL, chunk = 50000L) {
                              mp$X[mp$cells, , drop = FALSE]), 0), 1)
   } else 0
   share[share < 0.5 / length(yrs)] <- 0                   # less than half a year: seasonal
+  # years without a lasting snow season: mapped from the pixels' shares likewise (the annual maps
+  # predict a melt-out and onset in every year)
+  C_px <- annual_matrix(an[an$hyear %in% yrs, ], "scd", yrs, mp$pixels$pix)
+  absent_px <- colSums(is.na(S_px) & !is.na(C_px)) / pmax(colSums(!is.na(C_px)), 1)
+  absent <- rep(NA_real_, terra::ncell(R$sdd))
+  ka <- mp$ok_px & is.finite(absent_px)
+  absent[mp$cells] <- if (any(absent_px[ka] > 0)) {
+    pmin(pmax(stats::predict(map_model(mp$Xp[ka, , drop = FALSE], absent_px[ka], mc$n_rounds, ls$settings$threads),
+                             mp$X[mp$cells, , drop = FALSE]), 0), 1)
+  } else 0
+  absent[absent < 0.5 / length(yrs)] <- 0
+  max_absent <- ls$settings$trends$max_absent %||% 0
   nc <- terra::ncell(R$sdd)
-  out <- matrix(NA_real_, nc, 5, dimnames = list(NULL, c("persistence", "survive_share", "sdd_trend", "onset_trend",
-                                                          "scd_trend")))
+  cn <- c("persistence", "survive_share", "absent_share", "sdd_trend", "onset_trend", "scd_trend")
+  if (sen) cn <- c(cn, "sdd_sen", "onset_sen", "scd_sen")
+  out <- matrix(NA_real_, nc, length(cn), dimnames = list(NULL, cn))
   ncl <- terra::ncol(R$sdd); nrw <- terra::nrow(R$sdd)
   rows_per <- max(1L, floor(chunk / ncl))
   n_tobit <- 0L
@@ -269,20 +288,27 @@ trend_raster <- function(ls, period = NULL, chunk = 50000L) {
     S[S >= 366] <- 367
     cls <- persistence_class(share[cells], thr)
     us <- trend_usable(cls)
+    reg <- absent[cells] <= max_absent
+    us$sdd <- us$sdd & reg; us$onset <- us$onset & reg
     tr_s <- ols_trend(S, yrs)$slope
     occ <- which(cls == "occasional" & colSums(S >= 367, na.rm = TRUE) > 0)
     if (length(occ)) { tr_s[occ] <- censored_trend(S[, occ, drop = FALSE], yrs, max_cens = 1)$slope; n_tobit <- n_tobit + length(occ) }
-    tr_o <- ols_trend(t(rd("onset")[loc, , drop = FALSE]), yrs)$slope
-    tr_c <- ols_trend(t(rd("scd")[loc, , drop = FALSE]), yrs)$slope
-    out[cells, ] <- cbind(as.integer(cls), share[cells], ifelse(us$sdd, 10 * tr_s, NA), ifelse(us$onset, 10 * tr_o, NA),
-                          ifelse(us$scd, 10 * tr_c, NA))
+    O <- t(rd("onset")[loc, , drop = FALSE]); C <- t(rd("scd")[loc, , drop = FALSE])
+    tr_o <- ols_trend(O, yrs)$slope
+    tr_c <- ols_trend(C, yrs)$slope
+    vals <- cbind(as.integer(cls), share[cells], absent[cells], ifelse(us$sdd, 10 * tr_s, NA), ifelse(us$onset, 10 * tr_o, NA),
+                  ifelse(us$scd, 10 * tr_c, NA))
+    if (sen) vals <- cbind(vals, ifelse(us$sdd, 10 * sen_trend(S, yrs)$slope, NA),
+                           ifelse(us$onset, 10 * sen_trend(O, yrs)$slope, NA), ifelse(us$scd, 10 * sen_trend(C, yrs)$slope, NA))
+    out[cells, ] <- vals
   }
   r <- terra::rast(R$sdd, nlyrs = ncol(out)); names(r) <- colnames(out)
   terra::values(r) <- out
   tab <- table(factor(out[, 1], 1:4, c("seasonal", "occasional", "frequent", "perennial")))
-  msg("Trend maps %d-%d: %s cells (%s); %d censored melt-out fits", period[1], period[2],
-      format(sum(tab), big.mark = ","), paste(sprintf("%s %.1f%%", names(tab), 100 * tab / max(sum(tab), 1)), collapse = ", "),
-      n_tobit)
+  msg("Trend maps %d-%d: %s cells (%s); %d censored melt-out fits; %.1f %% of the cells without snow in some years (no melt-out and onset trends there)",
+      period[1], period[2], format(sum(tab), big.mark = ","),
+      paste(sprintf("%s %.1f%%", names(tab), 100 * tab / max(sum(tab), 1)), collapse = ", "), n_tobit,
+      100 * mean(out[, "absent_share"] > max_absent, na.rm = TRUE))
   attr(r, "period") <- period
   r
 }

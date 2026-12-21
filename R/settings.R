@@ -90,9 +90,18 @@ kinos_defaults <- function() list(
                     smooth_m = 300,       # hillside scale of the aspect
                     spatial = TRUE,       # the line may also tilt gently across the landscape
                     min_forest = 0.15,    # lowland forest share needed
-                    max_width_m = 400,    # widest forest-tundra transition (10-90 %) accepted
+                    max_width_m = 250,    # widest forest-tundra transition (10-90 %) accepted
                     max_forest_above = 0.05,  # most forest accepted among the land cells beyond the transition
                     min_tundra_share = 0.1,   # least share of the land above the line
+                    # a climatic treeline, not patchy forest (plantations, clearings, remnants):
+                    belt_m = 150,             # the forest belt just below the line, m
+                    min_belt_ratio = 0.5,     # its forest share relative to the lowland share
+                    block_km = 2,             # blocks of the (reported) consistency check
+                    block_min_cells = 100,    # cells a block needs in the belt and beyond the transition
+                    min_r2 = 0.1,             # McFadden R2 of the elevation-aspect model of the forest share
+                    near_m = 150,             # radius of the forest-nearby test of the belt
+                    near_share = 0.1,         # forest share within near_m that counts as forest nearby
+                    min_belt_coverage = 0.8,  # share of the belt with forest nearby
                     min_polygon_m2 = 10000,   # smallest tundra polygon kept in tundra.gpkg
                     max_cells = 100000)       # cells used in the fit
   ),
@@ -173,12 +182,19 @@ kinos_defaults <- function() list(
   ),
   scene_qc = list(enabled = TRUE, z = 3, min_days = 5, min_scene_dev = 0.25, corroborate_days = 20,
                   min_influence = 0.5, max_per_year = 2),
-  metrics = list(min_run_days = 10),
+  metrics = list(min_run_days = 10,
+                 # snow_continuity(): snow-free spells of >= thaw_days inside the season count as thaws;
+                 # pixel classes continuous (cont >= continuous, < max_thaws thaws, <= outside of the snow days
+                 # outside the season), intermittent (cont >= intermittent), ephemeral
+                 continuity = list(thaw_days = 3, continuous = 0.9, intermittent = 0.7, max_thaws = 1, outside = 0.2)),
   trends = list(periods = NULL,  # NULL = the full weather period and the Landsat period
                 # persistence classes by the share of years the snow survives the summer:
                 # seasonal 0, occasionally persistent (0, frequent], frequently persistent (frequent, perennial),
                 # perennial >= perennial
-                persistence = c(frequent = 0.2, perennial = 0.8)),
+                persistence = c(frequent = 0.2, perennial = 0.8),
+                # most years without a lasting snow season for melt-out and onset trends (snow-day trends
+                # are kept: a snowless year is 0 snow days, not missing)
+                max_absent = 0),
   maps = list(metrics = c("sdd", "onset", "scd"),
               method = "per_year",          # "per_year" (one model per year) or "lowrank" (mean map + n_components patterns)
               n_components = 8,

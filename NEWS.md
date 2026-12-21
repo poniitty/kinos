@@ -1,5 +1,31 @@
 # kinos (development version)
 
+## Snow continuity, Theil-Sen trends, years without snow, climatic treelines
+
+* `snow_continuity()`: how continuous the snow cover is in the snow season, per pixel and for the
+  landscape: snow-covered share of the season, thaws (snow-free spells of >= 3 days) per season, share
+  of snow days outside the season, years without a lasting season; classes continuous / intermittent /
+  ephemeral; landscape trend of the continuity; map `results/maps/continuity_recon.tif` (layers also
+  in `map_summary()`), key numbers in the summary. Run by `run_kinos()`. Kilpisjarvi continuous (0.96
+  of the season snow-covered, 0.2 thaws), Andoya intermittent (0.86, 1.4 thaws), Adventdalen
+  continuous (0.93). Where the snow is not continuous, snow days are the robust measure, not
+  melt-out and onset dates.
+* Theil-Sen slopes (median of the pairwise slopes between years) with their 95 % interval and the
+  Mann-Kendall z beside every least-squares trend: `snow_trends()` (`_sen`, `_sen_lo`, `_sen_hi`,
+  `_mk_z`), the landscape trends of `landscape_snow()`, `map_trends()` and `map_summary()`
+  (`<metric>_sen_<first>_<last>`; `sen = FALSE` leaves them out), and the key numbers.
+* Years without a lasting snow season: melt-out and onset trends are left out where a snow season did
+  not form in every year (setting `trends$max_absent`, default 0), in the pixel trends, the trend maps
+  and the summary map (all melt-out and onset layers there); snow-day trends stay (a snowless year is
+  no snow days, not missing). New: `absent_<series>_share` in `pixel_trends.csv`, `absent_share` in the
+  trend and summary maps, key numbers `timing_trend_share` and `no_snow_some_years_share`.
+* `find_treeline()` accepts only a climatically controlled treeline: besides a sharp transition
+  (`max_width_m` now 250 m), forest must lie near the line along most of its length (forest nearby in
+  at least 80 % of the belt below the line) and reach up to it, and elevation and aspect must explain
+  the forest pattern. Patchy forest (plantations, remnants) gives "no climatically controlled treeline
+  in the area": nothing masked, no tundra polygons, no treeline numbers in the summary (new key number
+  `treeline_status`: 1 climatic treeline, 2 forest but no climatic treeline, 3 no forest).
+
 ## Fix: thermal exposure summary
 
 * `thermal_exposure()` listed `gdd_free_interaction` twice in its summary (and in the key numbers, as

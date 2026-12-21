@@ -4,14 +4,15 @@
 #' (Landsat, while the raw images exist), [sample_pixels()], [prepare_observations()], [get_weather()],
 #' [prepare_weather()], [fit_snow_model()], [reconstruct_snow()], [snow_trends()], [map_snow()] and the
 #' analyses ([model_daily()], [landscape_snow()], [climate_controls()], [thermal_exposure()],
-#' [change_controls()]) with their summary ([kinos_summary()]).
+#' [change_controls()], [snow_continuity()]) with their summary ([kinos_summary()]).
 #' Nothing is deleted; use [clean_kinos()] when all work on the data is done.
 #'
 #' @param ls A landscape from [kinos_landscape()].
 #' @param redo Steps to run again even if done (names as in `ls$steps`), or `TRUE` for all.
 #' @param maps Make the annual maps.
 #' @param analyses Run the analyses and write the summary.
-#' @param summary_map Also write the one-file map summary ([map_summary()], default periods) after the maps.
+#' @param summary_map Also write the one-file map summary ([map_summary()], default periods), after the
+#'   analyses so that it includes the continuity layers.
 #' @return The landscape, invisibly.
 #' @export
 run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, summary_map = FALSE) {
@@ -30,7 +31,6 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, sum
   if (todo("reconstruction")) ls <- reconstruct_snow(ls)
   if (todo("trends")) ls <- snow_trends(ls)
   if (maps && todo("maps")) ls <- map_snow(ls)
-  if (maps && summary_map) map_summary(ls)
   if (analyses && todo("summary")) {
     if (!length(daily_years(ls, "recon"))) {      # landscapes reconstructed before the daily data were stored
       msg("%s: no stored daily reconstruction: reconstruct_snow() again", ls$site_name)
@@ -43,8 +43,11 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, sum
     thermal_exposure(ls, "recon")
     thermal_exposure(ls, "model")
     change_controls(ls)
+    snow_continuity(ls, "recon", map = maps)
+    if (maps && summary_map) map_summary(ls)
     kinos_summary(ls)
     ls <- load_landscape(ls$dir)
   }
+  if (!analyses && maps && summary_map) map_summary(ls)
   invisible(ls)
 }

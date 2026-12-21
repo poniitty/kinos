@@ -56,7 +56,10 @@ kinos_summary <- function(ls) {
   }
   tl <- a("treeline.csv")
   if (!is.null(tl)) {
-    add("landscape", "treeline_detected", as.numeric(tl$detected[1]), "", description = "an elevational forest line was found and the forest belt masked")
+    add("landscape", "treeline_detected", as.numeric(tl$detected[1]), "", description = "1: a climatically controlled treeline was found (else no treeline numbers)")
+    if (!is.null(tl$status))
+      add("landscape", "treeline_status", match(tl$status[1], c("climatic treeline", "no climatic treeline", "no forest")), "",
+          description = paste0("1 climatic treeline, 2 forest but no climatic treeline (patchy or diffuse), 3 no forest (", tl$status[1], ")"))
     if (isTRUE(as.logical(tl$detected[1]))) {
       add("landscape", "treeline_elevation", tl$z_mean[1], "m", description = "mean elevation of the masking line (aspect and position dependent)")
       add("landscape", "treeline_north_minus_south", tl$z_north[1] - tl$z_south[1], "m", description = "line on north- minus south-facing slopes")
@@ -90,6 +93,23 @@ kinos_summary <- function(ls) {
       add("pixel_trends", paste0(v, "_trend_p10"), stats::quantile(tt, 0.1, na.rm = TRUE), "day/decade", sr,
           description = "10th percentile of the pixel trends (within-landscape spread)")
       add("pixel_trends", paste0(v, "_trend_p90"), stats::quantile(tt, 0.9, na.rm = TRUE), "day/decade", sr)
+      if (v == "sdd") {
+        add("pixel_trends", "timing_trend_share", stats::weighted.mean(use, wi, na.rm = TRUE), "share", sr,
+            description = "share of the landscape with melt-out trends (snow every year, melting in at least 80 % of the years)")
+        ac <- paste0("absent_", sr, "_share")
+        if (ac %in% names(pt)) add("pixel_trends", "no_snow_some_years_share", stats::weighted.mean(pt[[ac]] > 0, wi, na.rm = TRUE),
+                                   "share", sr, description = "share of the landscape without a lasting snow season in some years")
+      }
+      sc <- paste0(v, "_", sr, "_sen")
+      if (sc %in% names(pt)) {
+        add("pixel_trends", paste0(v, "_sen"), stats::weighted.mean(pt[[sc]][use], wi[use], na.rm = TRUE), "day/decade", sr,
+            description = "design-weighted mean of the pixel Theil-Sen slopes")
+        zc <- paste0(v, "_", sr, "_mk_z")
+        add("pixel_trends", paste0(v, "_mk_share_neg"), stats::weighted.mean(pt[[zc]][use] < -1.96, wi[use], na.rm = TRUE),
+            "share", sr, description = "share of pixels with a significant decrease (Mann-Kendall z < -1.96)")
+        add("pixel_trends", paste0(v, "_mk_share_pos"), stats::weighted.mean(pt[[zc]][use] > 1.96, wi[use], na.rm = TRUE),
+            "share", sr, description = "share of pixels with a significant increase (Mann-Kendall z > 1.96)")
+      }
     }
   }
 
@@ -100,6 +120,9 @@ kinos_summary <- function(ls) {
     add("landscape_snow", paste0(lt$metric[i], "_mean"), lt$mean[i], lt$unit[i], lt$series[i], lt$first[i], lt$last[i])
     add("landscape_snow", paste0(lt$metric[i], "_trend"), lt$trend_per_decade[i], paste0(lt$unit[i], "/decade"),
         lt$series[i], lt$first[i], lt$last[i])
+    if (!is.null(lt$sen_per_decade) && !grepl("^cover_", lt$metric[i]))
+      add("landscape_snow", paste0(lt$metric[i], "_sen"), lt$sen_per_decade[i], paste0(lt$unit[i], "/decade"),
+          lt$series[i], lt$first[i], lt$last[i], description = "Theil-Sen slope")
   }
 
   # ---- climate controls
@@ -113,6 +136,24 @@ kinos_summary <- function(ls) {
     for (pr in c("elevation", "mean_scd")) if (pr %in% r$predictor)
       add("climate_controls", paste0(resp, "_vs_", pr), r$coef_per_sd[r$predictor == pr], "share per SD", cc$series %||% "",
           description = "partial relation across pixels (standardised predictor)")
+  }
+
+  # ---- snow continuity
+  for (sr in c("recon", "model")) {
+    co <- a(sprintf("continuity_summary_%s.csv", sr))
+    if (is.null(co)) next
+    unit <- c(cont = "share", thaws = "per season", thaw_days = "day", out_share = "share", no_season = "share",
+              class = "", share_continuous = "share", share_intermittent = "share", share_ephemeral = "share",
+              cont_trend = "share/decade", cont_trend_se = "share/decade", cont_sen = "share/decade", cont_mk_z = "z",
+              thaws_trend = "per decade", thaws_sen = "per decade")
+    desc <- c(cont = "snow-covered share of the snow season (design-weighted mean)",
+              class = "landscape class: 1 continuous, 2 intermittent, 3 ephemeral",
+              thaws = "snow-free spells inside the season", out_share = "share of snow days outside the snow season",
+              no_season = "share of pixel-years without a lasting snow season")
+    co$class <- match(co$class, c("continuous", "intermittent", "ephemeral"))
+    for (v in intersect(names(unit), names(co)))
+      add("continuity", v, co[[v]], unit[[v]], sr, co$first, co$last,
+          description = if (v %in% names(desc)) desc[[v]] else "")
   }
 
   # ---- thermal exposure
@@ -181,9 +222,9 @@ write_readme <- function(ls, d, kn) {
     "## results/", "",
     "| File | Content |", "|---|---|",
     "| `landscape_sca_daily.csv.gz` | daily snow-covered area of the whole period: share (`sca`) and km2 of the analysed area, SE (sampling; before the images also model error), `source`, and the `recon` and `model` series as they are |",
-    "| `landscape_annual.csv`, `landscape_monthly.csv`, `landscape_trends.csv` | per year: landscape snow days, days the cover falls below 90/50/10 % (`melt90`, `melt50`, `melt10`), `onset50`, end-of-summer cover; monthly cover; trends per decade (AR(1)-adjusted SE) |",
+    "| `landscape_annual.csv`, `landscape_monthly.csv`, `landscape_trends.csv` | per year: landscape snow days, days the cover falls below 90/50/10 % (`melt90`, `melt50`, `melt10`), `onset50`, end-of-summer cover; monthly cover; trends per decade (least squares with AR(1)-adjusted SE, and Theil-Sen with 95 % interval and Mann-Kendall z) |",
     "| `annual_recon.csv.gz`, `annual_model.csv.gz` | melt-out (`sdd`), onset and snow days (`scd`) per pixel and year (`read_annual()`; 367 = snow survived the summer) |",
-    "| `pixel_trends.csv` | trends per pixel and series, persistence class |",
+    "| `pixel_trends.csv` | trends per pixel and series (least squares and Theil-Sen), persistence class |",
     "| `climate_controls_*.csv` | melt-out against accumulation snowfall and temperature, melt-period warmth and radiation: per pixel (`b_` days per SD, `u_` per unit, `share_` Shapley shares of R2, `winter_share`, `temperature_share`, `contrib_` trend contributions), across pixels (`_relations`), by quintiles (`_bins`), landscape means (`_summary`) |",
     "| `exposure_*_<series>.csv(.gz)` | degree days and radiation of the snow-free period per pixel and year; trend split into climate, snow and interaction parts |",
     "| `change_pixels.csv`, `change_relations.csv`, `change_rtm_check.csv` | trends and year-to-year variability per pixel; their relation to terrain and mean snow; regression-to-the-mean check |",

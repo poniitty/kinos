@@ -21,7 +21,8 @@ run_kinos(
 
 \item{analyses}{Run the analyses and write the summary.}
 
-\item{summary_map}{Also write the one-file map summary (\code{\link[=map_summary]{map_summary()}}, default periods) after the maps.}
+\item{summary_map}{Also write the one-file map summary (\code{\link[=map_summary]{map_summary()}}, default periods), after the
+analyses so that it includes the continuity layers.}
 }
 \value{
 The landscape, invisibly.
@@ -31,6 +32,6 @@ Runs the steps in order and skips those already done (unless \code{redo}): \code
 (Landsat, while the raw images exist), \code{\link[=sample_pixels]{sample_pixels()}}, \code{\link[=prepare_observations]{prepare_observations()}}, \code{\link[=get_weather]{get_weather()}},
 \code{\link[=prepare_weather]{prepare_weather()}}, \code{\link[=fit_snow_model]{fit_snow_model()}}, \code{\link[=reconstruct_snow]{reconstruct_snow()}}, \code{\link[=snow_trends]{snow_trends()}}, \code{\link[=map_snow]{map_snow()}} and the
 analyses (\code{\link[=model_daily]{model_daily()}}, \code{\link[=landscape_snow]{landscape_snow()}}, \code{\link[=climate_controls]{climate_controls()}}, \code{\link[=thermal_exposure]{thermal_exposure()}},
-\code{\link[=change_controls]{change_controls()}}) with their summary (\code{\link[=kinos_summary]{kinos_summary()}}).
+\code{\link[=change_controls]{change_controls()}}, \code{\link[=snow_continuity]{snow_continuity()}}) with their summary (\code{\link[=kinos_summary]{kinos_summary()}}).
 Nothing is deleted; use \code{\link[=clean_kinos]{clean_kinos()}} when all work on the data is done.
 }

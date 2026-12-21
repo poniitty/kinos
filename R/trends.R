@@ -1,8 +1,11 @@
 #' Trends of melt-out, onset and snow-day sum at the sampled pixels
 #'
 #' Least-squares trends (days per decade) per pixel, with standard errors that allow for lag-1
-#' autocorrelation of the residuals. Melt-out of snow that survives the summer is recorded as 367 (a
-#' ceiling).
+#' autocorrelation of the residuals, and beside them the robust Theil-Sen slope (median of all pairwise
+#' slopes between years; days per decade) with its 95 % rank interval and the Mann-Kendall z: a few
+#' unusual years barely move it, so where the two differ, single years drive the least-squares trend.
+#' Melt-out of snow that survives the summer is recorded as 367 (a ceiling; the Sen slope treats it
+#' as a value).
 #'
 #' **Persistent snow.** Each pixel gets a persistence class from the share of years in the period in
 #' which its snow survived the summer (thresholds: setting `trends$persistence`):
@@ -16,7 +19,15 @@
 #'
 #' A melt-out date that is missing in many years is no basis for a trend, and onset is then mostly the
 #' day the hydrological year begins; so those trends are left out (`NA`, with `_usable` FALSE) where
-#' the class says so. The survival trend is a logistic regression of the yearly survival (0/1) on the
+#' the class says so.
+#'
+#' **Years without snow.** Where no lasting snow season forms in some years, melt-out and onset are
+#' undefined in those years, and their trends would rest on the snowy years alone (and so differ in
+#' meaning from those of other pixels and landscapes). They are left out (`_usable` FALSE) where the
+#' share of such years (`absent_<series>_share`) exceeds the setting `trends$max_absent` (default 0).
+#' The snow-day trend stays: a year without snow counts as few or no snow days, not as missing.
+#' Where the snow comes and goes over the winter, melt-out and onset are defined but weak measures;
+#' see [snow_continuity()]. The survival trend is a logistic regression of the yearly survival (0/1) on the
 #' year, given as the change of the survival probability in percentage points per decade (average
 #' marginal effect) with its p-value.
 #'
@@ -31,7 +42,9 @@
 #' @param periods Optional named list of `c(first, last)` hydrological years per series, e.g.
 #'   `list(combined = c(1976, 2026))`; series not named keep their full period.
 #' @return The landscape, invisibly; `results/pixel_trends.csv`: one row per pixel, and per
-#'   series and metric the mean, the trend and its standard error (days per decade) and whether it is
+#'   series and metric the mean, the trend and its standard error (days per decade), the Theil-Sen
+#'   slope (`_sen`, days per decade) with its 95 % interval (`_sen_lo`, `_sen_hi`) and the Mann-Kendall
+#'   z (`_mk_z`), and whether it is
 #'   usable for the pixel's persistence class, for melt-out also the method (`ols`, `censored`,
 #'   `persistent`, `failed`); per series the survival share, the persistence class and the survival
 #'   trend (`survive_<series>_trend`, percentage points per decade, and `_p`).
@@ -64,6 +77,13 @@ snow_trends <- function(ls, periods = NULL) {
     out[[paste0("survive_", pn, "_trend")]] <- 100 * 10 * sv$ame
     out[[paste0("survive_", pn, "_p")]] <- sv$p
     usable <- trend_usable(cls)
+    # years without a lasting snow season (melt-out and onset undefined, snow days still counted):
+    # timing trends would rest on the snowy years only, so they are left out where there are any
+    C <- mat("scd")
+    absent <- colSums(is.na(S) & !is.na(C)) / pmax(colSums(!is.na(C)), 1)
+    out[[paste0("absent_", pn, "_share")]] <- absent
+    regular <- absent <= (ls$settings$trends$max_absent %||% 0)
+    usable$sdd <- usable$sdd & regular; usable$onset <- usable$onset & regular
     for (v in c("sdd", "onset", "scd")) {
       M <- if (v == "sdd") S else mat(v)
       tr <- if (v == "sdd") censored_trend(M, yrs, max_cens = thr[["frequent"]]) else ols_trend(M, yrs)
@@ -73,6 +93,11 @@ snow_trends <- function(ls, periods = NULL) {
       out[[paste0(nm, "_trend")]]  <- ifelse(ok, 10 * tr$slope, NA_real_)
       out[[paste0(nm, "_se")]]     <- ifelse(ok, 10 * tr$se, NA_real_)
       out[[paste0(nm, "_usable")]] <- ok
+      sn <- sen_trend(M, yrs)
+      out[[paste0(nm, "_sen")]]    <- ifelse(ok, 10 * sn$slope, NA_real_)
+      out[[paste0(nm, "_sen_lo")]] <- ifelse(ok, 10 * sn$lo, NA_real_)
+      out[[paste0(nm, "_sen_hi")]] <- ifelse(ok, 10 * sn$hi, NA_real_)
+      out[[paste0(nm, "_mk_z")]]   <- ifelse(ok, sn$mk_z, NA_real_)
       if (v == "sdd") out[[paste0(nm, "_method")]] <- ifelse(ok, tr$method, "persistent")
     }
     wm <- function(v) stats::weighted.mean(out[[v]], out$design_w, na.rm = TRUE)

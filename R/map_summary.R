@@ -13,9 +13,15 @@
 #' * `<metric>_change_<last decade>`: the mean of the last full decade minus the normal.
 #' * `persistence`, `survive_share`: snow persistence class (1 seasonal, 2 occasional, 3 frequent,
 #'   4 perennial) and the share of years with snow surviving the summer, over the longest trend period.
+#' * `absent_share`: the share of years without a lasting snow season, over the longest trend period.
+#'   Where it exceeds the setting `trends$max_absent` (default 0), all melt-out and onset layers
+#'   (means, changes, trends, variability) are left out: they would rest on the snowy years alone. The
+#'   snow-day layers are kept everywhere (a snowless year counts as no snow days).
 #' * `<metric>_trend_<first>_<last>`: trends per cell for each period in `periods` (default 1951, 1984
 #'   and 2000 to the last mapped year) and `period`, given only where the persistence class allows it
-#'   (see [map_trends()]).
+#'   (see [map_trends()]), least squares, and with `sen` the Theil-Sen slopes
+#'   `<metric>_sen_<first>_<last>` (median of the pairwise slopes between years: robust to single
+#'   unusual years).
 #' * `sdd_iav_<first>_<last>`, `scd_iav_...`: year-to-year variability, the standard deviation of the
 #'   detrended series over `iav_period` (default 2000 onwards: the densest images); melt-out only for
 #'   cells where the snow melted every year.
@@ -28,6 +34,10 @@
 #'   `ctrl_temp_vs_precip` is temperature / (temperature + snowfall): above 0.5 the melt-out follows
 #'   temperature more than snowfall. Only cells where the snow melted in every year of the period.
 #'   These layers need the fitted model (`model/`); after `clean_kinos(ls, "models")` they are left out.
+#' * `continuity`, `continuity_thaws`, `continuity_outside`, `continuity_class`: how continuous the snow
+#'   cover is in the snow season, from [snow_continuity()] (image years), when it has been run with
+#'   `map = TRUE`. Where the class is 2 (intermittent) or 3 (ephemeral), the snow comes and goes over
+#'   the winter and the melt-out and onset layers are weak measures: use the snow-day layers.
 #'
 #' @param ls A landscape after [map_snow()] (annual maps, `method = "per_year"` or `"lowrank"`).
 #' @param periods List of `c(first, last)` hydrological years for trends; `NA` as last = the last mapped
@@ -38,12 +48,14 @@
 #' @param iav_period,controls_period `c(first, last)`; `NA` as last = the last mapped year.
 #' @param min_decade_years Mapped years a decade needs for its means.
 #' @param melt_days Length of the melt window of the climate controls.
+#' @param sen Also the Theil-Sen trend layers (about 2 minutes per metric for 450 000 cells and 76
+#'   years).
 #' @param chunk Approximate number of cells handled at a time.
 #' @return The file name, invisibly.
 #' @export
 map_summary <- function(ls, periods = list(c(1951, NA), c(1984, NA), c(2000, NA)), period = NULL, years = NULL,
                         normal = c(1991, 2020), iav_period = c(2000, NA), controls_period = c(1984, NA),
-                        min_decade_years = 5, melt_days = 60, chunk = 50000L) {
+                        min_decade_years = 5, melt_days = 60, sen = TRUE, chunk = 50000L) {
   check_landscape(ls)
   f <- function(v) rfile(ls, "maps", paste0(v, "_annual.tif"))
   if (!all(file.exists(f(c("sdd", "onset", "scd"))))) stop("run map_snow() first")
@@ -91,14 +103,19 @@ map_summary <- function(ls, periods = list(c(1951, NA), c(1984, NA), c(2000, NA)
   per <- per[vapply(per, function(p) sum(yrs >= p[1] & yrs <= p[2]) >= 10, logical(1))]
   per <- lapply(per, function(p) c(max(p[1], min(yrs)), min(p[2], last)))
   longest <- per[[which.max(vapply(per, diff, 0))]]
+  irregular <- NULL
   for (p in per) {
-    tr <- trend_raster(ls, p, chunk)
+    tr <- trend_raster(ls, p, chunk, sen)
     if (identical(p, longest)) {
       add(tr$persistence, "persistence", "snow persistence class: 1 seasonal, 2 occasional, 3 frequent, 4 perennial", "class", p[1], p[2])
       add(tr$survive_share, "survive_share", "share of years with snow surviving the summer", "share", p[1], p[2])
+      add(tr$absent_share, "absent_share", "share of years without a lasting snow season (melt-out and onset layers left out where > 0)", "share", p[1], p[2])
+      irregular <- tr$absent_share > (ls$settings$trends$max_absent %||% 0)
     }
     for (v in mets) add(tr[[paste0(v, "_trend")]], sprintf("%s_trend_%d_%d", v, p[1], p[2]), paste("trend of the", lab[[v]]),
                         "day per decade", p[1], p[2])
+    if (sen) for (v in mets) add(tr[[paste0(v, "_sen")]], sprintf("%s_sen_%d_%d", v, p[1], p[2]),
+                                 paste("Theil-Sen trend of the", lab[[v]]), "day per decade", p[1], p[2])
   }
   # ---- year-to-year variability and climate controls, cell blocks
   ip <- fix(iav_period); cp <- fix(controls_period)
@@ -121,6 +138,24 @@ map_summary <- function(ls, periods = list(c(1951, NA), c(1984, NA), c(2000, NA)
     add(mk(ext$temp), "ctrl_temperature_share", "part of the explained variance due to temperature (accumulation temperature, melt-period warmth)", "share", cf, cl)
     add(mk(ext$prec), "ctrl_precipitation_share", "part of the explained variance due to accumulation snowfall", "share", cf, cl)
     add(mk(ext$temp / (ext$temp + ext$prec)), "ctrl_temp_vs_precip", "temperature / (temperature + snowfall) share: above 0.5 more responsive to temperature", "index", cf, cl)
+  }
+  # ---- melt-out and onset only where a snow season forms every year: elsewhere their means, changes,
+  # trends and variability would rest on the snowy years alone
+  if (!is.null(irregular) && any(terra::values(irregular, mat = FALSE) %in% TRUE)) {
+    for (nm in grep("^(sdd|onset)_", names(layers), value = TRUE)) layers[[nm]] <- terra::mask(layers[[nm]], irregular, maskvalues = TRUE)
+    msg("%s: melt-out and onset layers left out on %.1f %% of the cells (no lasting snow season in some years)", ls$site_name,
+        100 * mean(terra::values(irregular, mat = FALSE) %in% TRUE))
+  }
+  # ---- snow continuity (snow_continuity(), mapped from the pixels)
+  fc <- rfile(ls, "maps", "continuity_recon.tif")
+  if (file.exists(fc)) {
+    cr <- terra::rast(fc)
+    co <- tryCatch(utils::read.csv(rfile(ls, "continuity_summary_recon.csv")), error = function(e) NULL)
+    cf <- co$first %||% NA; cl <- co$last %||% NA
+    add(cr$cont, "continuity", "snow-covered share of the snow season (onset to melt-out), mean over the years", "share", cf, cl)
+    add(cr$thaws, "continuity_thaws", "snow-free spells of at least 3 days inside the snow season, per season", "count", cf, cl)
+    add(cr$out_share, "continuity_outside", "share of the snow days outside the snow season", "share", cf, cl)
+    add(cr$class, "continuity_class", "snow continuity: 1 continuous, 2 intermittent, 3 ephemeral (melt-out dates weak where > 1)", "class", cf, cl)
   }
   out <- terra::rast(layers)
   fo <- rpath(ls, "maps", "snow_summary.tif")

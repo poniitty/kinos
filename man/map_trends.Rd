@@ -4,7 +4,7 @@
 \alias{map_trends}
 \title{Trend maps from the annual maps, masked by snow persistence}
 \usage{
-map_trends(ls, period = NULL, chunk = 50000L)
+map_trends(ls, period = NULL, chunk = 50000L, sen = TRUE)
 }
 \arguments{
 \item{ls}{A landscape after \code{\link[=map_snow]{map_snow()}}.}
@@ -12,16 +12,23 @@ map_trends(ls, period = NULL, chunk = 50000L)
 \item{period}{\code{c(first, last)} hydrological years; default: all mapped years.}
 
 \item{chunk}{Approximate number of cells read at a time.}
+
+\item{sen}{Also the Theil-Sen slopes (median of the pairwise slopes between years; about 2 minutes
+per 450 000 cells and 76 years on one core).}
 }
 \value{
 The landscape, invisibly; \verb{results/maps/trends_<first>_<last>.tif} with layers \code{persistence} (1
-seasonal, 2 occasional, 3 frequent, 4 perennial), \code{survive_share}, \code{sdd_trend}, \code{onset_trend},
-\code{scd_trend}.
+seasonal, 2 occasional, 3 frequent, 4 perennial), \code{survive_share}, \code{absent_share} (mapped like the
+survival share), \code{sdd_trend}, \code{onset_trend},
+\code{scd_trend} (least squares) and with \code{sen} \code{sdd_sen}, \code{onset_sen}, \code{scd_sen} (Theil-Sen), all in
+days per decade.
 }
 \description{
 Per 30 m cell of the annual maps of \code{\link[=map_snow]{map_snow()}}: the share of years in which the snow survived the
-summer, the persistence class (see \code{\link[=snow_trends]{snow_trends()}}), and the trends of melt-out, onset and snow-day
-sum (days per decade), each given only where the persistence class allows it.
+summer, the persistence class (see \code{\link[=snow_trends]{snow_trends()}}), the share of years without a lasting snow
+season, and the trends of melt-out, onset and snow-day sum (days per decade), each given only where
+the persistence class allows it; melt-out and onset trends also only where a snow season formed in
+every year (setting \code{trends$max_absent}).
 }
 \details{
 The survival share is mapped from the sampled pixels' own shares (combined series, same period) with

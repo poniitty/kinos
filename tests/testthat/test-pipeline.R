@@ -55,7 +55,10 @@ test_that("the whole pipeline runs on a synthetic landscape and recovers the mel
   ls <- snow_trends(ls)
   pt <- read.csv(file.path(ls$dir, "results", "pixel_trends.csv"))
   expect_true(all(c("sdd_combined_trend", "scd_model_trend", "onset_recon_se", "persistence_combined",
-                    "survive_combined_trend", "sdd_combined_usable") %in% names(pt)))
+                    "survive_combined_trend", "sdd_combined_usable", "sdd_combined_sen", "scd_recon_mk_z",
+                    "absent_combined_share") %in% names(pt)))
+  ok <- pt$sdd_combined_usable %in% TRUE
+  expect_lt(abs(mean(pt$sdd_combined_trend[ok]) - mean(pt$sdd_combined_sen[ok])), 2)   # same landscape trend, days per decade
   ls <- map_snow(ls)
   m <- terra::rast(file.path(ls$dir, "results", "maps", "sdd_annual.tif"))
   expect_equal(terra::nlyr(m), 22)
@@ -67,13 +70,15 @@ test_that("the whole pipeline runs on a synthetic landscape and recovers the mel
   fs <- suppressMessages(map_summary(ls, periods = list(c(1986, NA), c(1995, NA)), normal = c(1990, 2005), years = c(1999, 2001),
                                      iav_period = c(1995, NA), controls_period = c(1986, NA)))
   sm <- terra::rast(fs)
+  expect_true(all(c("absent_share", "scd_sen_1986_2007", "sdd_sen_1995_2007") %in% names(sm)))
   expect_true(all(c("analysed", "scd_mean_1990s", "sdd_mean_1990_2005", "scd_mean_selected", "scd_trend_1986_2007",
                     "sdd_trend_1995_2007", "sdd_iav_1995_2007", "ctrl_temp_vs_precip", "persistence") %in% names(sm)))
   lay <- read.csv(file.path(ls$dir, "results", "maps", "snow_summary_layers.csv"))
   expect_setequal(lay$layer, names(sm))
   v <- terra::values(sm[["ctrl_winter_share"]], mat = FALSE); v <- v[is.finite(v)]
   expect_true(length(v) > 0 && all(v >= -1e-6 & v <= 1 + 1e-6))
-  expect_equal(names(tm)[1:3], c("persistence", "survive_share", "sdd_trend"))
+  expect_equal(names(tm)[1:4], c("persistence", "survive_share", "absent_share", "sdd_trend"))
+  expect_true(all(c("sdd_sen", "onset_sen", "scd_sen") %in% names(tm)))
   se <- snow_sensitivity(ls)
   expect_lt(stats::median(se$sdd_warm), 0)
   expect_true(all(se$control >= 0 & se$control <= 1, na.rm = TRUE))

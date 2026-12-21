@@ -20,12 +20,16 @@ analysis_dir <- function(ls) {
   dirname(rpath(ls, "x"))
 }
 
-# 1-column trend of a series against its years (OLS, AR(1)-adjusted SE), per decade
+# 1-column trend of a series against its years (OLS, AR(1)-adjusted SE) and its Theil-Sen slope with
+# the 95 % interval and the Mann-Kendall z, per decade
 trend_dec <- function(y, t) {
   ok <- is.finite(y)
-  if (sum(ok) < 8) return(c(trend = NA_real_, se = NA_real_, n = sum(ok)))
+  if (sum(ok) < 8) return(c(trend = NA_real_, se = NA_real_, n = sum(ok), sen = NA_real_, sen_lo = NA_real_,
+                            sen_hi = NA_real_, mk_z = NA_real_))
   r <- ols_trend(matrix(y, ncol = 1), t)
-  c(trend = 10 * r$slope, se = 10 * r$se, n = r$n)
+  sn <- sen_trend(matrix(y[ok], ncol = 1), t[ok])
+  c(trend = 10 * r$slope, se = 10 * r$se, n = r$n, sen = 10 * sn$slope, sen_lo = 10 * sn$lo, sen_hi = 10 * sn$hi,
+    mk_z = sn$mk_z)
 }
 
 # centred running mean that keeps the ends (shorter windows there)
@@ -182,7 +186,8 @@ landscape_snow <- function(ls, periods = NULL, smooth_days = 7) {
       k <- trend_dec(a[[v]], a$hyear)
       tr[[paste(sr, v)]] <- data.frame(series = sr, metric = v, first = pr[1], last = pr[2], mean = mean(a[[v]], na.rm = TRUE),
                                        trend_per_decade = k[["trend"]], se = k[["se"]], n_years = k[["n"]],
-                                       unit = if (v == "min_cover") "share" else "days")
+                                       sen_per_decade = k[["sen"]], sen_lo = k[["sen_lo"]], sen_hi = k[["sen_hi"]],
+                                       mk_z = k[["mk_z"]], unit = if (v == "min_cover") "share" else "days")
     }
     m <- monthly[monthly$series == sr & monthly$hyear >= pr[1] & monthly$hyear <= pr[2], ]
     for (mo in sort(unique(m$month))) {
@@ -190,7 +195,8 @@ landscape_snow <- function(ls, periods = NULL, smooth_days = 7) {
       k <- trend_dec(mm$cover, mm$hyear)
       tr[[paste(sr, mo)]] <- data.frame(series = sr, metric = sprintf("cover_%s", month.abb[mo]), first = pr[1], last = pr[2],
                                         mean = mean(mm$cover, na.rm = TRUE), trend_per_decade = k[["trend"]], se = k[["se"]],
-                                        n_years = k[["n"]], unit = "share")
+                                        n_years = k[["n"]], sen_per_decade = k[["sen"]], sen_lo = k[["sen_lo"]],
+                                        sen_hi = k[["sen_hi"]], mk_z = k[["mk_z"]], unit = "share")
     }
   }
   tr <- do.call(rbind, tr); rownames(tr) <- NULL

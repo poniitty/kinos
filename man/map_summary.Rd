@@ -14,6 +14,7 @@ map_summary(
   controls_period = c(1984, NA),
   min_decade_years = 5,
   melt_days = 60,
+  sen = TRUE,
   chunk = 50000L
 )
 }
@@ -34,6 +35,9 @@ year. Periods shorter than 10 mapped years are left out.}
 \item{min_decade_years}{Mapped years a decade needs for its means.}
 
 \item{melt_days}{Length of the melt window of the climate controls.}
+
+\item{sen}{Also the Theil-Sen trend layers (about 2 minutes per metric for 450 000 cells and 76
+years).}
 
 \item{chunk}{Approximate number of cells handled at a time.}
 }
@@ -56,9 +60,15 @@ given, over the hydrological \code{years} of your choice (\verb{<metric>_mean_se
 \item \verb{<metric>_change_<last decade>}: the mean of the last full decade minus the normal.
 \item \code{persistence}, \code{survive_share}: snow persistence class (1 seasonal, 2 occasional, 3 frequent,
 4 perennial) and the share of years with snow surviving the summer, over the longest trend period.
+\item \code{absent_share}: the share of years without a lasting snow season, over the longest trend period.
+Where it exceeds the setting \code{trends$max_absent} (default 0), all melt-out and onset layers
+(means, changes, trends, variability) are left out: they would rest on the snowy years alone. The
+snow-day layers are kept everywhere (a snowless year counts as no snow days).
 \item \verb{<metric>_trend_<first>_<last>}: trends per cell for each period in \code{periods} (default 1951, 1984
 and 2000 to the last mapped year) and \code{period}, given only where the persistence class allows it
-(see \code{\link[=map_trends]{map_trends()}}).
+(see \code{\link[=map_trends]{map_trends()}}), least squares, and with \code{sen} the Theil-Sen slopes
+\verb{<metric>_sen_<first>_<last>} (median of the pairwise slopes between years: robust to single
+unusual years).
 \item \verb{sdd_iav_<first>_<last>}, \code{scd_iav_...}: year-to-year variability, the standard deviation of the
 detrended series over \code{iav_period} (default 2000 onwards: the densest images); melt-out only for
 cells where the snow melted every year.
@@ -71,5 +81,9 @@ accumulation period (vs the melt period) and to temperature (vs snowfall and rad
 \code{ctrl_temp_vs_precip} is temperature / (temperature + snowfall): above 0.5 the melt-out follows
 temperature more than snowfall. Only cells where the snow melted in every year of the period.
 These layers need the fitted model (\verb{model/}); after \code{clean_kinos(ls, "models")} they are left out.
+\item \code{continuity}, \code{continuity_thaws}, \code{continuity_outside}, \code{continuity_class}: how continuous the snow
+cover is in the snow season, from \code{\link[=snow_continuity]{snow_continuity()}} (image years), when it has been run with
+\code{map = TRUE}. Where the class is 2 (intermittent) or 3 (ephemeral), the snow comes and goes over
+the winter and the melt-out and onset layers are weak measures: use the snow-day layers.
 }
 }
