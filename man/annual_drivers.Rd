@@ -16,7 +16,7 @@ annual_drivers(ls, series = "combined", period = NULL, spring_days = 60)
 \item{spring_days}{Length of the spring window in days.}
 }
 \value{
-A data frame per pixel (also written to \code{drivers/annual_drivers.csv}), invisibly, with the
+A data frame per pixel (also written to \code{results/drivers/annual_drivers.csv}), invisibly, with the
 landscape summary as attribute \code{summary}.
 }
 \description{

@@ -16,7 +16,8 @@ if needed).}
 }
 \value{
 A list (\code{annual}, \code{pixels}, \code{bins}, \code{summary}), invisibly; CSV in \verb{results/}
-(\code{exposure_annual.csv.gz}, \code{exposure_pixels.csv}, \code{exposure_bins.csv}, \code{exposure_summary.csv}).
+(\verb{exposure_annual_<series>.csv.gz}, \verb{exposure_pixels_<series>.csv}, \verb{exposure_bins_<series>.csv},
+\verb{exposure_summary_<series>.csv}).
 }
 \description{
 Per pixel and hydrological year, with the daily weather downscaled to the pixel (see

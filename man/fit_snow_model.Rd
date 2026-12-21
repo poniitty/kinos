@@ -11,15 +11,15 @@ fit_snow_model(ls)
 \strong{Skill.} The out-of-fold predictions are scored against a baseline that knows the pixel's normal
 season but not the weather: its mean snow probability in that calendar month in the training years.
 The skill score \code{1 - Brier / Brier(baseline)} is 0 for no improvement over the normal season and 1 for
-a perfect prediction. \code{model/cv.csv} gives it per year block; \code{model/skill.csv} per season (onset season:
+a perfect prediction. \code{results/diagnostics/model_cv.csv} gives it per year block; \code{results/diagnostics/model_skill.csv} per season (onset season:
 the first four months of the hydrological year; melt season: months 7-11) and per melt-timing class of
 the pixels (terciles of the long-term snow-cover duration: early, intermediate, late).}
 }
 \value{
-The landscape, invisibly. In its folder: \code{annual_model.csv} (model-only melt-out, onset and
-snow-day sum per pixel and year, all hindcast years), \verb{curves/} (model curves of the years with
-observations, for \code{\link[=reconstruct_snow]{reconstruct_snow()}}), \verb{model/} (the models, their cross-validation skill
-\code{cv.csv} and what a projection with other weather needs).
+The landscape, invisibly. In its folder: \code{results/annual_model.csv.gz} (model-only melt-out, onset
+and snow-day sum per pixel and year, out-of-fold, all hindcast years), \verb{curves/} (model curves of the years with
+observations, for \code{\link[=reconstruct_snow]{reconstruct_snow()}}), \verb{model/} (the models and what a projection with other weather
+needs) and the skill tables above.
 }
 \description{
 One LightGBM model for all sampled pixels predicts the daily snow probability from the weather

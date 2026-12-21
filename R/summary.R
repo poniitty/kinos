@@ -16,7 +16,7 @@ kn_row <- function(section, metric, value, unit = "", series = "", first = NA, l
 #' * `README.md`: what each output of the landscape folder holds, with units.
 #'
 #' Run the analyses first ([landscape_snow()], [climate_controls()], [thermal_exposure()],
-#' [change_controls()]); those not run are left out. Nothing large is copied: maps and daily data stay
+#' [change_controls()], optionally [map_summary()]); those not run are left out. Nothing large is copied: maps and daily data stay
 #' where they are and are described in the README.
 #'
 #' @param ls A landscape after [snow_trends()].

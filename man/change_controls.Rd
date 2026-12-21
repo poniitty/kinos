@@ -15,7 +15,7 @@ change_controls(ls, series = c("combined", "recon", "model"), period = NULL)
 }
 \value{
 A list (\code{pixels}, \code{relations}, \code{rtm_check}), invisibly; CSV in \verb{results/}
-(\code{change_pixels.csv}, \code{change_relations.csv}).
+(\code{change_pixels.csv}, \code{change_relations.csv}, \code{change_rtm_check.csv}).
 }
 \description{
 Per pixel over a period: the trend (days per decade) and the year-to-year variability (standard

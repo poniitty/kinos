@@ -13,7 +13,7 @@ snow_trends(ls, periods = NULL)
 \code{list(combined = c(1976, 2026))}; series not named keep their full period.}
 }
 \value{
-The landscape, invisibly; \code{pixel_trends.csv} in its folder: one row per pixel, and per
+The landscape, invisibly; \code{results/pixel_trends.csv}: one row per pixel, and per
 series and metric the mean, the trend and its standard error (days per decade) and whether it is
 usable for the pixel's persistence class, for melt-out also the method (\code{ols}, \code{censored},
 \code{persistent}, \code{failed}); per series the survival share, the persistence class and the survival

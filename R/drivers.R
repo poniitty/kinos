@@ -84,7 +84,7 @@ rerun_matrix <- function(a, v, yrs, pix) {
 #'   months 7-12 of the hydrological year (March-August for a September start) and months 1-8
 #'   (September-April).
 #' @param period Optional `c(first, last)` hydrological years to average over (default: all).
-#' @return A data frame per pixel (also written to `drivers/sensitivity.csv`), invisibly.
+#' @return A data frame per pixel (also written to `results/drivers/sensitivity.csv`), invisibly.
 #' @export
 snow_sensitivity <- function(ls, dT = 1, dP = 0.10, t_months = NULL, p_months = NULL, period = NULL) {
   check_landscape(ls)
@@ -154,8 +154,8 @@ snow_sensitivity <- function(ls, dT = 1, dP = 0.10, t_months = NULL, p_months = 
 #'
 #' @param ls A landscape after [fit_snow_model()].
 #' @param period `c(first, last)` hydrological years.
-#' @return A data frame per pixel (also written to `drivers/attribution_<first>_<last>.csv`), invisibly;
-#'   the monthly weather trends are written to `drivers/weather_trends_<first>_<last>.csv`.
+#' @return A data frame per pixel (also written to `results/drivers/attribution_<first>_<last>.csv`), invisibly;
+#'   the monthly weather trends are written to `results/drivers/weather_trends_<first>_<last>.csv`.
 #' @export
 attribute_trends <- function(ls, period = c(1976, 2026)) {
   check_landscape(ls)
@@ -234,7 +234,7 @@ attribute_trends <- function(ls, period = c(1976, 2026)) {
 #' @param series `"combined"`, `"recon"` or `"model"`.
 #' @param period Optional `c(first, last)` hydrological years.
 #' @param spring_days Length of the spring window in days.
-#' @return A data frame per pixel (also written to `drivers/annual_drivers.csv`), invisibly, with the
+#' @return A data frame per pixel (also written to `results/drivers/annual_drivers.csv`), invisibly, with the
 #'   landscape summary as attribute `summary`.
 #' @export
 annual_drivers <- function(ls, series = "combined", period = NULL, spring_days = 60) {

@@ -299,7 +299,8 @@ lmg <- function(y, X) {
 #' @param melt_days Length of the melt window (days before the mean melt-out).
 #' @param min_years Fewest snow-free years a pixel needs (four predictors are estimated).
 #' @return A list (`pixels`, `relations`, `bins`, `summary`), invisibly; CSV in `results/`
-#'   (`climate_controls_pixels.csv`, `climate_controls_relations.csv`, `climate_controls_bins.csv`).
+#'   (`climate_controls_pixels.csv`, `climate_controls_relations.csv`, `climate_controls_bins.csv`,
+#'   `climate_controls_summary.csv`).
 #' @export
 climate_controls <- function(ls, series = c("recon", "combined", "model"), period = NULL, melt_days = 60,
                              min_years = 15) {
@@ -512,7 +513,8 @@ downscale_weather <- function(ls, dates, fun = NULL, vars = c("T", "SW"), filena
 #'   if needed).
 #' @param period Optional `c(first, last)` hydrological years.
 #' @return A list (`annual`, `pixels`, `bins`, `summary`), invisibly; CSV in `results/`
-#'   (`exposure_annual.csv.gz`, `exposure_pixels.csv`, `exposure_bins.csv`, `exposure_summary.csv`).
+#'   (`exposure_annual_<series>.csv.gz`, `exposure_pixels_<series>.csv`, `exposure_bins_<series>.csv`,
+#'   `exposure_summary_<series>.csv`).
 #' @export
 thermal_exposure <- function(ls, series = c("recon", "model"), period = NULL) {
   check_landscape(ls); series <- match.arg(series)
@@ -627,7 +629,7 @@ thermal_exposure <- function(ls, series = c("recon", "model"), period = NULL) {
 #' @param series `"combined"`, `"recon"` or `"model"`.
 #' @param period Optional `c(first, last)` hydrological years.
 #' @return A list (`pixels`, `relations`, `rtm_check`), invisibly; CSV in `results/`
-#'   (`change_pixels.csv`, `change_relations.csv`).
+#'   (`change_pixels.csv`, `change_relations.csv`, `change_rtm_check.csv`).
 #' @export
 change_controls <- function(ls, series = c("combined", "recon", "model"), period = NULL) {
   check_landscape(ls); series <- match.arg(series)

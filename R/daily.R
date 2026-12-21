@@ -74,7 +74,7 @@ model_daily <- function(ls, years = NULL, redo = FALSE) {
 #' @param year A hydrological year.
 #' @return A matrix pixel (rows, as in [read_pixels()]) x day of the hydrological year (366 columns,
 #'   `NA` past the end of a 365-day year) of snow probabilities, or NULL if not stored. Column 1 is the
-#'   first day of the hydrological year (see `season.csv` for its month).
+#'   first day of the hydrological year (see `results/diagnostics/season.csv` for its month).
 #' @export
 read_daily_snow <- function(ls, series = c("recon", "model"), year) {
   read_daily(ls, match.arg(series), year)

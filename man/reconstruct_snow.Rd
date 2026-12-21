@@ -13,15 +13,16 @@ from their approximate posterior (Gaussian at the fit, levels drawn independentl
 metrics are computed for every draw, and their standard deviations are kept (\code{sdd_sd}, \code{onset_sd},
 \code{scd_sd}). The cost is roughly \code{n_samples} times that of the final fit.
 
-\strong{Model skill by melt timing} (\code{model/skill_melt_timing.csv}): per class of early, intermediate and
+\strong{Model skill by melt timing} (\code{results/diagnostics/skill_melt_timing.csv}): per class of early, intermediate and
 late melting pixels (terciles of the snowman snow-cover duration), the error of the out-of-fold model
 melt-out against the image-anchored one (mean absolute error, bias), the correlation of the class's
 yearly mean anomalies between model and reconstruction, and the correlation of the class's yearly
 anomalies with those of the other classes (do they vary together from year to year?).}
 }
 \value{
-The landscape, invisibly; \code{annual_recon.csv.gz} (melt-out, onset and snow-day sum per pixel
-and year with observations) in its folder (see \code{\link[=read_annual]{read_annual()}}).
+The landscape, invisibly; \code{results/annual_recon.csv.gz} (melt-out, onset and snow-day sum per pixel
+and year with observations; see \code{\link[=read_annual]{read_annual()}}), the daily snow probabilities \verb{daily/recon_<year>.rds}
+(see \code{\link[=read_daily_snow]{read_daily_snow()}}) and the tuning grid \code{results/diagnostics/assim_tuning.csv}.
 }
 \description{
 For every year with observations, smooth corrections at the landscape, cluster and pixel level are
@@ -38,5 +39,5 @@ The pixel-level SD and the time-scale multiplier are chosen by predicting withhe
 observations and whole scenes. Melt-out is kept between the last confident snowy and the first
 confident bare observation of the melt season (if that needs at most \code{melt_bound_max_shift} days).
 Scene QC removes single uncorroborated scenes that drive a drastic anomaly year
-(\code{scenes_removed.csv}).
+(\code{results/diagnostics/scenes_removed.csv}).
 }

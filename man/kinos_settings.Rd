@@ -21,11 +21,11 @@ changed), or a single setting by its own name when that name occurs in one group
 \details{
 Groups:
 \itemize{
-\item \code{pixels}: the pixel sample (number of random pixels, strata, snowbed tail, clusters, treeline mask, excluded
-land cover, glaciers).
+\item \code{pixels}: the pixel sample (number of random pixels, strata, snowbed tail, clusters), the masks
+(\code{forest_mask = "forest"}, \code{"treeline"} or \code{"none"}; \code{water_mask}), excluded land cover, glaciers.
 \item \code{observations}: scene quality control and observation weights.
 \item \code{weather}: weather source and period, selection of reanalysis cells, elevation bands, rain-snow
-split, weather memories and degree-day snowpacks.
+split, weather memories, degree-day snowpacks, dewpoint and humidity (\code{dewpoint}, \code{humidity}, \code{phase}).
 \item \code{season}: season regime and start of the hydrological year (\code{"auto"}: detected per landscape).
 \item \code{model}: the daily LightGBM model.
 \item \code{assim}: anchoring of the model curves to the observations.

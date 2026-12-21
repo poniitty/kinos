@@ -27,9 +27,9 @@
 #' @param method `"lowrank"` or `"per_year"`. Default: the setting `maps$method`.
 #' @param n_components Number of patterns of the low-rank method. Default: the setting.
 #' @param years Optional hydrological years to map (default: all).
-#' @return The landscape, invisibly; `maps/<metric>_annual.tif` (one layer per hydrological year; melt-out
+#' @return The landscape, invisibly; `results/maps/<metric>_annual.tif` (one layer per hydrological year; melt-out
 #'   and onset as day of the hydrological year, 367 = the snow survived; snow-day sum in days) and for
-#'   the low-rank method `maps/lowrank_components.csv` (the year scores and explained variance).
+#'   the low-rank method `results/maps/lowrank_components.csv` (the year scores and explained variance).
 #' @export
 map_snow <- function(ls, method = NULL, n_components = NULL, years = NULL) {
   check_landscape(ls)
@@ -84,7 +84,7 @@ map_snow <- function(ls, method = NULL, n_components = NULL, years = NULL) {
 #' @param n_components Numbers of components of the low-rank method to compare.
 #' @param folds Number of groups of clusters left out in turn.
 #' @param metrics Metrics to compare (default: the settings).
-#' @return A data frame (also written to `maps/validation.csv`).
+#' @return A data frame (also written to `results/maps/validation.csv`).
 #' @export
 validate_maps <- function(ls, n_components = c(2, 4, 6, 8), folds = 5, metrics = NULL) {
   check_landscape(ls)
@@ -214,7 +214,7 @@ clamp_metric <- function(P, v) {
 #' @param ls A landscape after [map_snow()].
 #' @param period `c(first, last)` hydrological years; default: all mapped years.
 #' @param chunk Approximate number of cells read at a time.
-#' @return The landscape, invisibly; `maps/trends_<first>_<last>.tif` with layers `persistence` (1
+#' @return The landscape, invisibly; `results/maps/trends_<first>_<last>.tif` with layers `persistence` (1
 #'   seasonal, 2 occasional, 3 frequent, 4 perennial), `survive_share`, `sdd_trend`, `onset_trend`,
 #'   `scd_trend`.
 #' @export

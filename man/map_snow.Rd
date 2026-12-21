@@ -16,9 +16,9 @@ map_snow(ls, method = NULL, n_components = NULL, years = NULL)
 \item{years}{Optional hydrological years to map (default: all).}
 }
 \value{
-The landscape, invisibly; \verb{maps/<metric>_annual.tif} (one layer per hydrological year; melt-out
+The landscape, invisibly; \verb{results/maps/<metric>_annual.tif} (one layer per hydrological year; melt-out
 and onset as day of the hydrological year, 367 = the snow survived; snow-day sum in days) and for
-the low-rank method \code{maps/lowrank_components.csv} (the year scores and explained variance).
+the low-rank method \code{results/maps/lowrank_components.csv} (the year scores and explained variance).
 }
 \description{
 Maps the annual melt-out, onset and snow-day sum of the sampled pixels to every valid 30 m cell of

@@ -24,14 +24,14 @@
 #' **Skill.** The out-of-fold predictions are scored against a baseline that knows the pixel's normal
 #' season but not the weather: its mean snow probability in that calendar month in the training years.
 #' The skill score `1 - Brier / Brier(baseline)` is 0 for no improvement over the normal season and 1 for
-#' a perfect prediction. `model/cv.csv` gives it per year block; `model/skill.csv` per season (onset season:
+#' a perfect prediction. `results/diagnostics/model_cv.csv` gives it per year block; `results/diagnostics/model_skill.csv` per season (onset season:
 #' the first four months of the hydrological year; melt season: months 7-11) and per melt-timing class of
 #' the pixels (terciles of the long-term snow-cover duration: early, intermediate, late).
 #'
-#' @return The landscape, invisibly. In its folder: `annual_model.csv` (model-only melt-out, onset and
-#'   snow-day sum per pixel and year, all hindcast years), `curves/` (model curves of the years with
-#'   observations, for [reconstruct_snow()]), `model/` (the models, their cross-validation skill
-#'   `cv.csv` and what a projection with other weather needs).
+#' @return The landscape, invisibly. In its folder: `results/annual_model.csv.gz` (model-only melt-out, onset
+#'   and snow-day sum per pixel and year, out-of-fold, all hindcast years), `curves/` (model curves of the years with
+#'   observations, for [reconstruct_snow()]), `model/` (the models and what a projection with other weather
+#'   needs) and the skill tables above.
 #' @export
 fit_snow_model <- function(ls) {
   check_landscape(ls)

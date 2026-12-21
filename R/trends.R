@@ -30,7 +30,7 @@
 #' @param ls A landscape after [reconstruct_snow()].
 #' @param periods Optional named list of `c(first, last)` hydrological years per series, e.g.
 #'   `list(combined = c(1976, 2026))`; series not named keep their full period.
-#' @return The landscape, invisibly; `pixel_trends.csv` in its folder: one row per pixel, and per
+#' @return The landscape, invisibly; `results/pixel_trends.csv`: one row per pixel, and per
 #'   series and metric the mean, the trend and its standard error (days per decade) and whether it is
 #'   usable for the pixel's persistence class, for melt-out also the method (`ols`, `censored`,
 #'   `persistent`, `failed`); per series the survival share, the persistence class and the survival

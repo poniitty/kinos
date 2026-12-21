@@ -27,7 +27,7 @@ months 7-12 of the hydrological year (March-August for a September start) and mo
 \item{period}{Optional \code{c(first, last)} hydrological years to average over (default: all).}
 }
 \value{
-A data frame per pixel (also written to \code{drivers/sensitivity.csv}), invisibly.
+A data frame per pixel (also written to \code{results/drivers/sensitivity.csv}), invisibly.
 }
 \description{
 Runs the fitted daily model three times over the hindcast years: with the ERA5-Land weather as it

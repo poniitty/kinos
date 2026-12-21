@@ -16,7 +16,7 @@ validate_maps(ls, n_components = c(2, 4, 6, 8), folds = 5, metrics = NULL)
 \item{metrics}{Metrics to compare (default: the settings).}
 }
 \value{
-A data frame (also written to \code{maps/validation.csv}).
+A data frame (also written to \code{results/maps/validation.csv}).
 }
 \description{
 Fits the map models without one group of pixel clusters at a time and predicts the left-out pixels:

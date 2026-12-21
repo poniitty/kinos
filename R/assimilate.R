@@ -13,7 +13,7 @@
 #' observations and whole scenes. Melt-out is kept between the last confident snowy and the first
 #' confident bare observation of the melt season (if that needs at most `melt_bound_max_shift` days).
 #' Scene QC removes single uncorroborated scenes that drive a drastic anomaly year
-#' (`scenes_removed.csv`).
+#' (`results/diagnostics/scenes_removed.csv`).
 #'
 #' @param ls A landscape after [fit_snow_model()].
 #' **Uncertainty** (optional, setting `n_samples`, e.g. 20): the corrections are drawn `n_samples` times
@@ -21,14 +21,15 @@
 #' metrics are computed for every draw, and their standard deviations are kept (`sdd_sd`, `onset_sd`,
 #' `scd_sd`). The cost is roughly `n_samples` times that of the final fit.
 #'
-#' **Model skill by melt timing** (`model/skill_melt_timing.csv`): per class of early, intermediate and
+#' **Model skill by melt timing** (`results/diagnostics/skill_melt_timing.csv`): per class of early, intermediate and
 #' late melting pixels (terciles of the snowman snow-cover duration), the error of the out-of-fold model
 #' melt-out against the image-anchored one (mean absolute error, bias), the correlation of the class's
 #' yearly mean anomalies between model and reconstruction, and the correlation of the class's yearly
 #' anomalies with those of the other classes (do they vary together from year to year?).
 #'
-#' @return The landscape, invisibly; `annual_recon.csv.gz` (melt-out, onset and snow-day sum per pixel
-#'   and year with observations) in its folder (see [read_annual()]).
+#' @return The landscape, invisibly; `results/annual_recon.csv.gz` (melt-out, onset and snow-day sum per pixel
+#'   and year with observations; see [read_annual()]), the daily snow probabilities `daily/recon_<year>.rds`
+#'   (see [read_daily_snow()]) and the tuning grid `results/diagnostics/assim_tuning.csv`.
 #' @export
 reconstruct_snow <- function(ls) {
   check_landscape(ls)

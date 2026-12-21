@@ -17,10 +17,13 @@ Results per sampled pixel and hydrological year:
 - snow onset day;
 - number of snow-covered days;
 - their trends;
-- annual maps of the whole landscape.
+- annual maps of the whole landscape, and one summary map file (decadal means, trends of several
+  periods, year-to-year variability, climate controls);
+- landscape-scale daily snow-covered area, climate controls of melt-out, the warming exposure added by
+  earlier melt, and a one-page summary per landscape that stacks across hundreds of landscapes.
 
 **Status: in development.** All steps run on real landscapes. They have been tested on Kilpisjärvi
-(NW Finland) and Adventdalen (Svalbard) windows and on a synthetic landscape with a known snow
+(NW Finland), Andøya (coastal N Norway) and Adventdalen (Svalbard) windows and on a synthetic landscape with a known snow
 cover. Defaults may still change.
 
 ## Installation
@@ -71,25 +74,28 @@ ls <- kinos_landscape("kilpisjarvi", snowman_dir = "/scratch/project/kinos", aoi
 
 ls <- check_geolocation(ls)       # 1. find misplaced Landsat scenes, register shifted ones
 ls <- get_weather(ls)             # 2. ERA5-Land daily weather of the landscape's cells
-ls <- sample_pixels(ls)           # 3. stratified pixel sample (+ optional study points)
+ls <- sample_pixels(ls, n = 3000) # 3. stratified pixel sample (+ optional study points); n capped at max_random
 ls <- prepare_observations(ls)    # 4. soft snow labels of the pixels from every kept scene
 ls <- prepare_weather(ls)         # 5. weather memories on elevation bands
 ls <- fit_snow_model(ls)          # 6. daily model, cross-fitted by year blocks; hindcast
 ls <- reconstruct_snow(ls)        # 7. corrections towards each year's images
 ls <- snow_trends(ls)             # 8. per-pixel trends
 ls <- map_snow(ls)                # 9. annual maps of the landscape
-ls <- map_trends(ls, c(1976, 2026)) # 10. trend maps, masked by snow persistence
+ls <- map_trends(ls, c(1976, 2026)) # 10. trend map of one period, masked by snow persistence
+map_summary(ls)                   # 11. one GeoTIFF: decadal means, several trend periods, variability, controls
 
-# or steps 3-9 and the analyses below at once; finished steps are skipped
-ls <- run_kinos(ls)
+# or all steps and the analyses below at once; finished steps are skipped
+ls <- run_kinos(ls, summary_map = TRUE)
 
 # analyses (fast: seconds to a minute each)
 ls <- model_daily(ls)             # daily snow of the model for every weather year (stored, compressed)
 landscape_snow(ls)                # snow-covered share of the whole landscape per day; its timing and trends
 climate_controls(ls)              # per pixel: winter vs spring, temperature vs snowfall control of melt-out
 thermal_exposure(ls, "recon")     # degree days / radiation of the snow-free period; climate vs snow part
+thermal_exposure(ls, "model")     # the same over all weather years
 change_controls(ls)               # where trends and variability are largest (terrain, mean snow)
 kinos_summary(ls)                 # summary/: key numbers, one pixel table, README of all outputs
+p <- read_daily_snow(ls, "recon", 2020)  # daily snow probability, pixel x day of the hydrological year
 r <- downscale_weather(ls, as.Date(c("2020-06-01", "2020-08-31")), fun = "mean")  # T and SW at 30 m
 kn <- collect_summaries("<out_dir>")  # key numbers of many landscapes, long and wide
 
@@ -97,6 +103,7 @@ kn <- collect_summaries("<out_dir>")  # key numbers of many landscapes, long and
 se <- snow_sensitivity(ls, dT = 1, dP = 0.10)         # response to warmth and to snowfall, control index
 at <- attribute_trends(ls, period = c(1976, 2026))    # trends due to warming / precipitation change
 ad <- annual_drivers(ls)                              # model-free cross-check: melt-out ~ snowfall + warmth
+ls <- sensor_effects(ls)                              # TM / ETM+ / OLI-2 differences against OLI (diagnostic)
 ```
 
 | Output (in `<site>/kinos/`) | Contents | Read with |
@@ -108,7 +115,8 @@ ad <- annual_drivers(ls)                              # model-free cross-check: 
 | `results/landscape_*.csv` | Landscape snow per year and month, trends | `read.csv()` |
 | `results/annual_recon.csv.gz`, `annual_model.csv.gz` | Melt-out, onset and snow days per pixel and year | `read_annual()` |
 | `results/pixel_trends.csv` | Per pixel: mean, trend and SE per metric and series; persistence class, survival trend | `read.csv()` |
-| `results/maps/` | Annual maps (`<metric>_annual.tif`), trend maps (`trends_<first>_<last>.tif`) | `terra::rast()` |
+| `results/maps/` | Annual maps (`<metric>_annual.tif`), trend maps (`trends_<first>_<last>.tif`), validation | `terra::rast()` |
+| `results/maps/snow_summary.tif` | Decadal and 1991-2020 means, means of chosen years, trends of 1951-, 1984-, 2000- and your period, year-to-year variability, climate controls; layers listed in `snow_summary_layers.csv` | `terra::rast()` |
 | `results/climate_controls_*`, `exposure_*`, `change_*` | The analyses | `read.csv()` |
 | `results/treeline.csv`, `tundra.gpkg`, `tundra.tif` | Treeline and the tundra above it (with the treeline mask) | `sf::st_read()` |
 | `results/drivers/` | Sensitivity, trend attribution, annual drivers | `read.csv()` |
@@ -116,6 +124,34 @@ ad <- annual_drivers(ls)                              # model-free cross-check: 
 | `weather/daily.csv.gz` | ERA5-Land daily T, P, SW, dewpoint (Td) and VPD (kPa, daily mean of hourly values) | `read_weather()` |
 | `geolocation.csv`, `pixels.rds` | Scene geolocation check; the sampled pixels | `read_geolocation()`, `read_pixels()` |
 | `features.rds`, `curves/`, `model/`, `daily/`, `obs.rds` | Working files: `clean_kinos(ls, "work")` removes them; `clean_kinos(ls, "final")` keeps only `summary/`, `results/`, `pixels.rds`, `kinos.rds` | |
+
+## Which pixels are analysed
+
+By default forest (ESA WorldCover trees), water, cropland and built-up land and a one-pixel buffer
+around them are left out of the sample, the maps and the landscape snow-covered area:
+
+```r
+kinos_settings(forest_mask = "forest")    # default: all WorldCover forest left out
+kinos_settings(forest_mask = "treeline")  # only the land below an elevational treeline left out (forest above
+                                          # it kept); falls back to "forest" where no clear treeline is found
+kinos_settings(forest_mask = "none")      # no forest mask (warning: kinos is not reliable under forest,
+                                          # especially evergreen conifers)
+kinos_settings(water_mask = FALSE)        # keep water (warning: not built or validated for lake and sea ice)
+```
+
+`find_treeline(ls)` estimates the treeline from WorldCover and the elevation. The line follows the
+hillside aspect and tilts gently across the landscape, and it is drawn conservatively (rather tundra
+kept than lost). It writes `results/treeline.csv` and the tundra polygons to `results/tundra.gpkg`.
+
+## Humidity
+
+The weather includes the 2 m dewpoint by default (`dewpoint = TRUE`), and `weather/daily.csv.gz`
+carries the daily dewpoint and vapour pressure deficit (`sat_vp()`, `vpd()`). The daily model can
+use it: `kinos_settings(humidity = TRUE)` adds dewpoint memories, and `phase = "wetbulb"` splits
+rain and snow by an approximate wet-bulb temperature. Both are off by default until tested; compare
+`results/diagnostics/model_cv.csv` with and without.
+
+## Conventions
 
 Hydrological years start on 1 September by default and are named by the year they end in. The start
 is detected from the snow climatology, or set in the settings. Melt-out and onset are days of the
@@ -163,13 +199,24 @@ snowman versions.
 ## Clean-up
 
 kinos never deletes data on its own. When all work on a landscape is done (also with ruska),
-`clean_kinos()` removes the parts you name: intermediate files, models, observation tables, the raw
-images or the snowman predictors. It first lists what would be removed:
+`clean_kinos()` removes the parts you name. It first lists what would be removed:
 
 ```r
 clean_kinos(ls, c("intermediate", "imagery"))                   # what would go, and how much
 clean_kinos(ls, c("intermediate", "imagery"), dry_run = FALSE)  # remove it
+clean_kinos(ls, "work", dry_run = FALSE)   # keep results/, summary/, weather/: steps can still be rerun from the weather
+clean_kinos(ls, "final", dry_run = FALSE)  # keep only summary/, results/, pixels.rds, kinos.rds (15-20 MB)
 ```
+
+| Option | Removes |
+|---|---|
+| `"intermediate"` | `features.rds`, `curves/` (rebuilt by the steps) |
+| `"daily"` | `daily/` (daily probabilities; rebuilt by `reconstruct_snow()`, `model_daily()`) |
+| `"models"` | `model/` (needed for projections, the driver analyses, `climate_controls()`, `map_summary()` controls) |
+| `"observations"` | `obs.rds`, `scenes.rds` |
+| `"work"` | all four above and the per-fold model spread |
+| `"final"` | everything but the long-term results (also `weather/`, `geolocation.csv`); no step can be rerun |
+| `"imagery"`, `"predictors"` | snowman's raw images and predictor rasters (needed by ruska and a reclassification) |
 
 ## Other weather input
 

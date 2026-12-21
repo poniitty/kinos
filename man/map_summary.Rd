@@ -70,5 +70,6 @@ variance. \code{ctrl_winter_share} and \code{ctrl_temperature_share} are the par
 accumulation period (vs the melt period) and to temperature (vs snowfall and radiation).
 \code{ctrl_temp_vs_precip} is temperature / (temperature + snowfall): above 0.5 the melt-out follows
 temperature more than snowfall. Only cells where the snow melted in every year of the period.
+These layers need the fitted model (\verb{model/}); after \code{clean_kinos(ls, "models")} they are left out.
 }
 }

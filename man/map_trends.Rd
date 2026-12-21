@@ -14,7 +14,7 @@ map_trends(ls, period = NULL, chunk = 50000L)
 \item{chunk}{Approximate number of cells read at a time.}
 }
 \value{
-The landscape, invisibly; \verb{maps/trends_<first>_<last>.tif} with layers \code{persistence} (1
+The landscape, invisibly; \verb{results/maps/trends_<first>_<last>.tif} with layers \code{persistence} (1
 seasonal, 2 occasional, 3 frequent, 4 perennial), \code{survive_share}, \code{sdd_trend}, \code{onset_trend},
 \code{scd_trend}.
 }

@@ -25,7 +25,8 @@ climate_controls(
 }
 \value{
 A list (\code{pixels}, \code{relations}, \code{bins}, \code{summary}), invisibly; CSV in \verb{results/}
-(\code{climate_controls_pixels.csv}, \code{climate_controls_relations.csv}, \code{climate_controls_bins.csv}).
+(\code{climate_controls_pixels.csv}, \code{climate_controls_relations.csv}, \code{climate_controls_bins.csv},
+\code{climate_controls_summary.csv}).
 }
 \description{
 For each pixel, the year-to-year melt-out (\code{sdd}) is regressed on four weather variables of the same

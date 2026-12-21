@@ -12,8 +12,8 @@ attribute_trends(ls, period = c(1976, 2026))
 \item{period}{\code{c(first, last)} hydrological years.}
 }
 \value{
-A data frame per pixel (also written to \verb{drivers/attribution_<first>_<last>.csv}), invisibly;
-the monthly weather trends are written to \verb{drivers/weather_trends_<first>_<last>.csv}.
+A data frame per pixel (also written to \verb{results/drivers/attribution_<first>_<last>.csv}), invisibly;
+the monthly weather trends are written to \verb{results/drivers/weather_trends_<first>_<last>.csv}.
 }
 \description{
 Runs the fitted daily model over the hindcast with the weather as it was, with the temperature trend

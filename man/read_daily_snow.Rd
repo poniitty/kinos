@@ -16,7 +16,7 @@ read_daily_snow(ls, series = c("recon", "model"), year)
 \value{
 A matrix pixel (rows, as in \code{\link[=read_pixels]{read_pixels()}}) x day of the hydrological year (366 columns,
 \code{NA} past the end of a 365-day year) of snow probabilities, or NULL if not stored. Column 1 is the
-first day of the hydrological year (see \code{season.csv} for its month).
+first day of the hydrological year (see \code{results/diagnostics/season.csv} for its month).
 }
 \description{
 Read stored daily snow probabilities

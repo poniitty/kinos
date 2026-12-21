@@ -27,6 +27,7 @@
 #'   accumulation period (vs the melt period) and to temperature (vs snowfall and radiation).
 #'   `ctrl_temp_vs_precip` is temperature / (temperature + snowfall): above 0.5 the melt-out follows
 #'   temperature more than snowfall. Only cells where the snow melted in every year of the period.
+#'   These layers need the fitted model (`model/`); after `clean_kinos(ls, "models")` they are left out.
 #'
 #' @param ls A landscape after [map_snow()] (annual maps, `method = "per_year"` or `"lowrank"`).
 #' @param periods List of `c(first, last)` hydrological years for trends; `NA` as last = the last mapped
@@ -102,6 +103,10 @@ map_summary <- function(ls, periods = list(c(1951, NA), c(1984, NA), c(2000, NA)
   # ---- year-to-year variability and climate controls, cell blocks
   ip <- fix(iav_period); cp <- fix(controls_period)
   iy <- which(yrs >= ip[1] & yrs <= ip[2]); cy <- which(yrs >= cp[1] & yrs <= cp[2])
+  if (!file.exists(lpath(ls, "model", "kit.rds"))) {
+    msg("%s: no fitted model (model/ removed by clean_kinos()?): climate-control layers left out", ls$site_name)
+    cy <- integer(0)
+  }
   ext <- cell_blocks(ls, R, yrs, iy, cy, melt_days, chunk)
   tmpl <- R$scd[[1]]
   mk <- function(v) terra::rast(tmpl, vals = v)
@@ -133,11 +138,14 @@ map_summary <- function(ls, periods = list(c(1951, NA), c(1984, NA), c(2000, NA)
 # their elevation band and the windows of their mean melt-out (5-day classes), so each group is solved
 # at once.
 cell_blocks <- function(ls, R, yrs, iy, cy, melt_days, chunk) {
-  kit <- readRDS(lpath(ls, "model", "kit.rds"))
-  W <- make_weather(kit$weather_daily, kit$bands, kit$z_ref, kit$lat, kit$weather_settings)
-  SW <- kit$weather_daily$SW
-  start <- match(hydro_start(yrs[cy], kit$hydro_start_month), W$dates)
-  zb <- kit$bands; bm <- if (length(zb) > 1) diff(zb[1:2]) else 25
+  start <- NA
+  if (length(cy) >= 12) {
+    kit <- readRDS(lpath(ls, "model", "kit.rds"))
+    W <- make_weather(kit$weather_daily, kit$bands, kit$z_ref, kit$lat, kit$weather_settings)
+    SW <- kit$weather_daily$SW
+    start <- match(hydro_start(yrs[cy], kit$hydro_start_month), W$dates)
+    zb <- kit$bands; bm <- if (length(zb) > 1) diff(zb[1:2]) else 25
+  }
   elev <- terra::rast(ls$snow_vars)$elevation
   if (!terra::compareGeom(elev, R$sdd, stopOnError = FALSE)) elev <- terra::resample(elev, R$sdd)
   nc <- terra::ncell(R$sdd); ncl <- terra::ncol(R$sdd); nrw <- terra::nrow(R$sdd)

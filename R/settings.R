@@ -5,11 +5,11 @@
 #' changed), or a single setting by its own name when that name occurs in one group only.
 #'
 #' Groups:
-#' * `pixels`: the pixel sample (number of random pixels, strata, snowbed tail, clusters, treeline mask, excluded
-#'   land cover, glaciers).
+#' * `pixels`: the pixel sample (number of random pixels, strata, snowbed tail, clusters), the masks
+#'   (`forest_mask = "forest"`, `"treeline"` or `"none"`; `water_mask`), excluded land cover, glaciers.
 #' * `observations`: scene quality control and observation weights.
 #' * `weather`: weather source and period, selection of reanalysis cells, elevation bands, rain-snow
-#'   split, weather memories and degree-day snowpacks.
+#'   split, weather memories, degree-day snowpacks, dewpoint and humidity (`dewpoint`, `humidity`, `phase`).
 #' * `season`: season regime and start of the hydrological year (`"auto"`: detected per landscape).
 #' * `model`: the daily LightGBM model.
 #' * `assim`: anchoring of the model curves to the observations.
