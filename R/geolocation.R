@@ -79,6 +79,10 @@
 #' @param far_sensors Sensors (file name prefixes) whose scenes may be registered beyond `max_search_px`.
 #' @param far_match,far_z Confirmation of a displacement found by the terrain (see Details).
 #' @param workers Parallel R processes (default: `threads` of the settings).
+#' @param redo Check again although the landscape has a finished check (`geolocation.csv`). By default
+#'   the earlier result is kept and the check is skipped, so a rerun of a workflow script does not read
+#'   all the images again (and still works after the images are deleted). Use `redo = TRUE` after new
+#'   scenes, a reclassification or a change of the arguments.
 #' @return The landscape, invisibly; the result is in `geolocation.csv` in its folder (read it with
 #'   [read_geolocation()]).
 #' @export
@@ -88,8 +92,14 @@ check_geolocation <- function(ls, min_r0 = 0.3, max_shift = 3, max_search_px = 1
                               min_ref_sd = c(ndvi = 0.05, ndsi = 0.05, nir = 0.02), min_rel = 0.5,
                               min_gain = 0.02, sample_step = 2, terrain = TRUE, max_far_km = 2.1,
                               terrain_z = 8, terrain_min_r = 0.15, far_sensors = c("LT04", "LT05"),
-                              far_match = 0.5, far_z = 20, workers = NULL) {
+                              far_match = 0.5, far_z = 20, workers = NULL, redo = FALSE) {
   check_landscape(ls)
+  if (!redo && !is.null(ls$steps$geolocation) && file.exists(lpath(ls, "geolocation.csv"))) {
+    g <- read_geolocation(ls)
+    msg("%s: geolocation already checked (%s; %d scenes, %d left out): kept. redo = TRUE checks again",
+        ls$site_name, format(ls$steps$geolocation$time, "%Y-%m-%d %H:%M"), nrow(g), sum(!g$ok))
+    return(invisible(ls))
+  }
   sc <- read_csv_any(ls$scene_table)
   sc$date <- as.Date(sc$date)
   cls_dir <- file.path(ls$site_dir, "classifications")

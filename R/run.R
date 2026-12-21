@@ -19,7 +19,7 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, sum
   todo <- function(step) isTRUE(redo) || step %in% redo || is.null(ls$steps[[step]])
   if (ls$sensor == "landsat" && todo("geolocation")) {
     imgs <- file.exists(file.path(ls$site_dir, "imagery", basename(list.files(file.path(ls$site_dir, "classifications"), "\\.tif$"))))
-    if (length(imgs) && all(imgs)) ls <- check_geolocation(ls) else
+    if (length(imgs) && all(imgs)) ls <- check_geolocation(ls, redo = TRUE) else
       warning("Raw images missing: geolocation check skipped", call. = FALSE)
   }
   if (todo("pixels")) ls <- sample_pixels(ls)

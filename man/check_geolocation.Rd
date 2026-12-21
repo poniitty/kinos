@@ -26,7 +26,8 @@ check_geolocation(
   far_sensors = c("LT04", "LT05"),
   far_match = 0.5,
   far_z = 20,
-  workers = NULL
+  workers = NULL,
+  redo = FALSE
 )
 }
 \arguments{
@@ -64,6 +65,11 @@ below this.}
 \item{far_match, far_z}{Confirmation of a displacement found by the terrain (see Details).}
 
 \item{workers}{Parallel R processes (default: \code{threads} of the settings).}
+
+\item{redo}{Check again although the landscape has a finished check (\code{geolocation.csv}). By default
+the earlier result is kept and the check is skipped, so a rerun of a workflow script does not read
+all the images again (and still works after the images are deleted). Use \code{redo = TRUE} after new
+scenes, a reclassification or a change of the arguments.}
 }
 \value{
 The landscape, invisibly; the result is in \code{geolocation.csv} in its folder (read it with

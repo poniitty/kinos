@@ -1,5 +1,10 @@
 # kinos (development version)
 
+## check_geolocation() keeps a finished check
+
+* `check_geolocation()` now skips the check when the landscape already has one (`geolocation.csv`) and
+  says so; `redo = TRUE` checks again. A rerun of a workflow script no longer reads every image again.
+
 ## Fix: areas west of Greenwich
 
 * `get_weather()` failed with "[crop] extents do not overlap" for areas at negative longitudes (e.g.

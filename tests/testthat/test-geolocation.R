@@ -73,6 +73,13 @@ test_that("the geolocation check fails a scene of another place, keeps noisy one
   expect_equal(c(s6$shift_x, s6$shift_y), c(6, 0))
   expect_lt(g$r0[k[s$sc$kind == "elsewhere"]], 0.3)
   expect_true("geolocation" %in% names(ls$steps))
+  # a second call keeps the finished check (also once the images are gone); redo checks again
+  t0 <- file.mtime(file.path(ls$dir, "geolocation.csv"))
+  unlink(file.path(s$base, "site", "imagery", s$sc$file[1]))
+  ls2 <- kinos_landscape("site", s$base)
+  expect_silent(ls2 <- check_geolocation(ls2, workers = 1))
+  expect_equal(file.mtime(file.path(ls$dir, "geolocation.csv")), t0)
+  expect_error(check_geolocation(ls2, workers = 1, redo = TRUE), "needs the raw images")
 })
 
 test_that("the geolocation check needs the images", {
