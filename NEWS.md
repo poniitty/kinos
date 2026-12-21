@@ -1,5 +1,11 @@
 # kinos (development version)
 
+## Fix: areas west of Greenwich
+
+* `get_weather()` failed with "[crop] extents do not overlap" for areas at negative longitudes (e.g.
+  Scotland) when the cached ERA5 grid was in 0-360 longitudes. The grid is now always turned to
+  -180-180 when read, and an area that really is outside the grid gets an error that gives both extents.
+
 ## One-file map summary
 
 * `map_summary()`: `results/maps/snow_summary.tif`, one multi-layer GeoTIFF from the annual maps:

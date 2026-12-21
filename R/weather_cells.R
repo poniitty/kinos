@@ -26,11 +26,20 @@ era_grid <- function(source = c("era5land", "era5")) {
   cand <- c(system.file("extdata", f, package = "kinos"), file.path(getOption("kinos.grid_dir", ""), f),
             file.path(kinos_cache(), "grids", f))
   cand <- cand[nzchar(cand) & file.exists(cand)]
-  if (length(cand)) return(terra::rast(cand[1]))
+  if (length(cand)) return(lon180(terra::rast(cand[1])))
   dest <- file.path(kinos_cache(), "grids", f)
   msg("Downloading the %s grid (land and elevation) once from the CDS", weather_sources()[[source]]$label)
   make_era_grid(source, dest)
   terra::rast(dest)
+}
+
+# A global grid in longitudes 0-360 turned to -180-180 (areas west of Greenwich would miss it otherwise)
+lon180 <- function(r) {
+  if (terra::xmax(r) > 180.5) {
+    r <- terra::rotate(r)
+    terra::crs(r) <- "EPSG:4326"
+  }
+  r
 }
 
 # Download one hour of the fields that define the grid and write the two-layer GeoTIFF `dest`.
@@ -62,7 +71,7 @@ make_era_grid <- function(source, dest) {
     c(pick("lsm|land_sea_mask"), z / 9.80665)
   }
   names(out) <- c("land", "elev")
-  if (terra::xmax(out) > 180.5) out <- terra::rotate(out)
+  out <- lon180(out)
   terra::crs(out) <- "EPSG:4326"
   dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
   terra::writeRaster(out, dest, overwrite = TRUE,
@@ -97,6 +106,10 @@ select_cells <- function(aoi, grid, source, min_land = 0.5, n_nearest = 2, buffe
   bb <- sf::st_bbox(a)
   pad <- 3 * max(terra::res(grid))
   win <- terra::ext(bb[["xmin"]] - pad, bb[["xmax"]] + pad, bb[["ymin"]] - pad, bb[["ymax"]] + pad)
+  if (is.null(terra::intersect(terra::ext(grid), win)))
+    stop(sprintf("The area (lon %.2f to %.2f, lat %.2f to %.2f) is outside the %s grid (lon %.2f to %.2f, lat %.2f to %.2f): check the area's coordinate system",
+                 bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]], source,
+                 terra::xmin(grid), terra::xmax(grid), terra::ymin(grid), terra::ymax(grid)), call. = FALSE)
   g <- terra::crop(grid, win, snap = "out")
   ov <- terra::extract(g[["land"]], terra::vect(a), exact = TRUE, cells = TRUE)
   ov <- ov[!is.na(ov$cell), , drop = FALSE]
