@@ -1,5 +1,16 @@
 # kinos (development version)
 
+## One-file map summary
+
+* `map_summary()`: `results/maps/snow_summary.tif`, one multi-layer GeoTIFF from the annual maps:
+  snow days, melt-out and onset per decade, over the 1991-2020 normal (and the change of the last full
+  decade against it) and over years of your choice; persistence class and survival share; trends of
+  1951, 1984 and 2000 to the present and of a period of your own; year-to-year variability (detrended
+  SD, 2000 onwards); and per cell the climate controls of melt-out (explained variance, winter vs
+  spring and temperature vs snowfall shares, a temperature-vs-snowfall index). Layers described in
+  `snow_summary_layers.csv`. `run_kinos(ls, summary_map = TRUE)` writes it after the maps.
+* `map_trends()` keeps writing one period per file.
+
 ## Dewpoint, output layout, daily snow-covered area, treeline
 
 * Weather: the 2 m dewpoint is downloaded with the other ERA5(-Land) variables (`weather = list(dewpoint

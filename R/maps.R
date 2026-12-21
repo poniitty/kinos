@@ -220,6 +220,16 @@ clamp_metric <- function(P, v) {
 #' @export
 map_trends <- function(ls, period = NULL, chunk = 50000L) {
   check_landscape(ls)
+  r <- trend_raster(ls, period, chunk)
+  period <- attr(r, "period")
+  fo <- rpath(ls, "maps", sprintf("trends_%d_%d.tif", period[1], period[2]))
+  write_atomic(r, fo, function(x, ff) terra::writeRaster(x, ff, datatype = "FLT4S", overwrite = TRUE, filetype = "GTiff",
+                                                         gdal = c("COMPRESS=DEFLATE", "PREDICTOR=3")))
+  invisible(ls)
+}
+
+# the trend layers of map_trends() for one period (SpatRaster, attribute "period")
+trend_raster <- function(ls, period = NULL, chunk = 50000L) {
   if (!requireNamespace("lightgbm", quietly = TRUE)) stop("map_trends() needs the lightgbm package")
   f <- function(v) rfile(ls, "maps", paste0(v, "_annual.tif"))
   if (!all(file.exists(f(c("sdd", "onset", "scd"))))) stop("run map_snow() first")
@@ -269,12 +279,10 @@ map_trends <- function(ls, period = NULL, chunk = 50000L) {
   }
   r <- terra::rast(R$sdd, nlyrs = ncol(out)); names(r) <- colnames(out)
   terra::values(r) <- out
-  fo <- rpath(ls, "maps", sprintf("trends_%d_%d.tif", period[1], period[2]))
-  write_atomic(r, fo, function(x, ff) terra::writeRaster(x, ff, datatype = "FLT4S", overwrite = TRUE, filetype = "GTiff",
-                                                         gdal = c("COMPRESS=DEFLATE", "PREDICTOR=3")))
   tab <- table(factor(out[, 1], 1:4, c("seasonal", "occasional", "frequent", "perennial")))
   msg("Trend maps %d-%d: %s cells (%s); %d censored melt-out fits", period[1], period[2],
       format(sum(tab), big.mark = ","), paste(sprintf("%s %.1f%%", names(tab), 100 * tab / max(sum(tab), 1)), collapse = ", "),
       n_tobit)
-  invisible(ls)
+  attr(r, "period") <- period
+  r
 }

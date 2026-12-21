@@ -11,9 +11,10 @@
 #' @param redo Steps to run again even if done (names as in `ls$steps`), or `TRUE` for all.
 #' @param maps Make the annual maps.
 #' @param analyses Run the analyses and write the summary.
+#' @param summary_map Also write the one-file map summary ([map_summary()], default periods) after the maps.
 #' @return The landscape, invisibly.
 #' @export
-run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE) {
+run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, summary_map = FALSE) {
   check_landscape(ls)
   todo <- function(step) isTRUE(redo) || step %in% redo || is.null(ls$steps[[step]])
   if (ls$sensor == "landsat" && todo("geolocation")) {
@@ -29,6 +30,7 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE) {
   if (todo("reconstruction")) ls <- reconstruct_snow(ls)
   if (todo("trends")) ls <- snow_trends(ls)
   if (maps && todo("maps")) ls <- map_snow(ls)
+  if (maps && summary_map) map_summary(ls)
   if (analyses && todo("summary")) {
     if (!length(daily_years(ls, "recon"))) {      # landscapes reconstructed before the daily data were stored
       msg("%s: no stored daily reconstruction: reconstruct_snow() again", ls$site_name)

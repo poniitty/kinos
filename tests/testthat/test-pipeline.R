@@ -64,6 +64,15 @@ test_that("the whole pipeline runs on a synthetic landscape and recovers the mel
   expect_true(all(is.finite(v$rmse_annual)))
   ls <- map_trends(ls)
   tm <- terra::rast(file.path(ls$dir, "results", "maps", "trends_1986_2007.tif"))
+  fs <- suppressMessages(map_summary(ls, periods = list(c(1986, NA), c(1995, NA)), normal = c(1990, 2005), years = c(1999, 2001),
+                                     iav_period = c(1995, NA), controls_period = c(1986, NA)))
+  sm <- terra::rast(fs)
+  expect_true(all(c("analysed", "scd_mean_1990s", "sdd_mean_1990_2005", "scd_mean_selected", "scd_trend_1986_2007",
+                    "sdd_trend_1995_2007", "sdd_iav_1995_2007", "ctrl_temp_vs_precip", "persistence") %in% names(sm)))
+  lay <- read.csv(file.path(ls$dir, "results", "maps", "snow_summary_layers.csv"))
+  expect_setequal(lay$layer, names(sm))
+  v <- terra::values(sm[["ctrl_winter_share"]], mat = FALSE); v <- v[is.finite(v)]
+  expect_true(length(v) > 0 && all(v >= -1e-6 & v <= 1 + 1e-6))
   expect_equal(names(tm)[1:3], c("persistence", "survive_share", "sdd_trend"))
   se <- snow_sensitivity(ls)
   expect_lt(stats::median(se$sdd_warm), 0)

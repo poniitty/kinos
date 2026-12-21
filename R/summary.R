@@ -193,7 +193,7 @@ write_readme <- function(ls, d, kn) {
     "| `diagnostics/` | model skill (`model_cv.csv`, `model_skill.csv`, `skill_melt_timing.csv`), reconstruction tuning, removed scenes, sensor effects, season detection, per-fold model spread |", "",
     "## results/maps/", "",
     if (length(maps)) paste0("* `", maps, "`") else "* (not made)",
-    "", "`<metric>_annual.tif`: one layer per hydrological year (`sdd`, `onset`, `scd`); `trends_<first>_<last>.tif`: trends (days per decade) and persistence class.", "",
+    "", "`<metric>_annual.tif`: one layer per hydrological year (`sdd`, `onset`, `scd`); `trends_<first>_<last>.tif`: trends (days per decade) and persistence class; `snow_summary.tif` (from `map_summary()`): decadal and normal-period means, trends of several periods, year-to-year variability and climate controls in one file, its layers described in `snow_summary_layers.csv`.", "",
     "## Working files (removable with `clean_kinos(ls, \"work\")`)", "",
     "`features.rds`, `curves/` (rebuilt by the steps), `daily/` (daily snow probability per pixel, `read_daily_snow()`), `model/` (fitted models and their weather kit: needed for projections and for rerunning the analyses), `obs.rds`, `scenes.rds`. Kept: `results/`, `summary/`, `weather/` (ERA5-Land daily weather incl. dewpoint and VPD), `pixels.rds`, `geolocation.csv`, `kinos.rds`.", "",
     "## Units", "",

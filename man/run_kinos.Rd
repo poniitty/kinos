@@ -4,7 +4,13 @@
 \alias{run_kinos}
 \title{Run all kinos steps of a landscape}
 \usage{
-run_kinos(ls, redo = character(0), maps = TRUE, analyses = TRUE)
+run_kinos(
+  ls,
+  redo = character(0),
+  maps = TRUE,
+  analyses = TRUE,
+  summary_map = FALSE
+)
 }
 \arguments{
 \item{ls}{A landscape from \code{\link[=kinos_landscape]{kinos_landscape()}}.}
@@ -14,6 +20,8 @@ run_kinos(ls, redo = character(0), maps = TRUE, analyses = TRUE)
 \item{maps}{Make the annual maps.}
 
 \item{analyses}{Run the analyses and write the summary.}
+
+\item{summary_map}{Also write the one-file map summary (\code{\link[=map_summary]{map_summary()}}, default periods) after the maps.}
 }
 \value{
 The landscape, invisibly.
