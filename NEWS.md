@@ -12,7 +12,9 @@
 * Outputs: all results in `results/` (annual tables, trends, maps, analyses, drivers, treeline;
   diagnostics such as model skill in `results/diagnostics/`), the key summary in `summary/`. Results in
   the old places are still read. `clean_kinos(ls, "work")` removes all working files (features, curves,
-  models, daily probabilities, observations, per-fold model spread) and keeps the long-term record.
+  models, daily probabilities, observations, per-fold model spread); `clean_kinos(ls, "final")` also
+  removes the weather and the geolocation table and keeps only `summary/`, `results/`, `pixels.rds` and
+  `kinos.rds` (refused until the summary is written and the results are in `results/`).
 * `landscape_snow()` writes `results/landscape_sca_daily.csv.gz`: the daily snow-covered area of the
   whole period (reconstruction, the model before it shifted by the mean difference by day of the
   year) in share and km2 of the analysed area, with SE (sampling of the stratified pixel design; before

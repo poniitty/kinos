@@ -10,7 +10,7 @@ clean_kinos(ls, what = "intermediate", dry_run = TRUE, force = FALSE)
 \item{ls}{A landscape from \code{\link[=kinos_landscape]{kinos_landscape()}}.}
 
 \item{what}{One or more of \code{"intermediate"}, \code{"daily"}, \code{"models"}, \code{"observations"}, \code{"work"},
-\code{"imagery"}, \code{"predictors"}.}
+\code{"final"}, \code{"imagery"}, \code{"predictors"}.}
 
 \item{dry_run}{If \code{TRUE} (default), only lists what would be removed and how much space it takes.}
 
@@ -38,18 +38,26 @@ projections with other weather, \code{\link[=model_daily]{model_daily()}}, the d
 \item \code{"work"}: all of the above and the per-fold model spread (\code{results/diagnostics/annual_model_folds.csv.gz}):
 what stays is the long-term record of the landscape (\verb{results/}, \verb{summary/}, \verb{weather/},
 \code{pixels.rds}, \code{geolocation.csv}, \code{kinos.rds}), typically 15-25 MB, mostly the annual maps.
+\item \code{"final"}: everything in the landscape folder but the long-term results: \verb{summary/}, \verb{results/}
+(without the per-fold model spread), \code{pixels.rds} and \code{kinos.rds} stay; the working files, the
+weather (\verb{weather/}, re-downloadable from the shared cache), the geolocation table and any results
+left in the old places go. Refused until \code{\link[=kinos_summary]{kinos_summary()}} has run and the results are in
+\verb{results/}. Afterwards no step can be rerun; the results can still be read (\code{read_annual()},
+\code{read_pixels()}, the CSV files and maps). Typically 15-20 MB remain, mostly the annual maps.
 \item \code{"imagery"}: snowman's raw images (\verb{imagery/*.tif}) whose classification exists. Needed by
 \code{\link[=check_geolocation]{check_geolocation()}}, by \code{snowman::calc_predictors()}, by a reclassification and by ruska.
 \item \code{"predictors"}: snowman's predictor rasters (\verb{predictors/}). Needed for a reclassification.
 }
 
 The scene table of snowman, the classifications, \code{snow_variables.tif}, the geolocation check, the
-weather, \verb{results/} (other than the fold spread) and \verb{summary/} are never removed.
+weather (except with \code{"final"}), \verb{results/} (other than the fold spread) and \verb{summary/} are never
+removed.
 }
 \examples{
 \dontrun{
 clean_kinos(ls, c("intermediate", "imagery"))                  # what would go, and how much
 clean_kinos(ls, c("intermediate", "imagery"), dry_run = FALSE) # remove it
-clean_kinos(ls, "work", dry_run = FALSE)                       # keep only the long-term record
+clean_kinos(ls, "work", dry_run = FALSE)                       # keep results, summary and weather
+clean_kinos(ls, "final", dry_run = FALSE)                      # keep only the long-term results
 }
 }

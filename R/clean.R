@@ -15,16 +15,23 @@
 #' * `"work"`: all of the above and the per-fold model spread (`results/diagnostics/annual_model_folds.csv.gz`):
 #'   what stays is the long-term record of the landscape (`results/`, `summary/`, `weather/`,
 #'   `pixels.rds`, `geolocation.csv`, `kinos.rds`), typically 15-25 MB, mostly the annual maps.
+#' * `"final"`: everything in the landscape folder but the long-term results: `summary/`, `results/`
+#'   (without the per-fold model spread), `pixels.rds` and `kinos.rds` stay; the working files, the
+#'   weather (`weather/`, re-downloadable from the shared cache), the geolocation table and any results
+#'   left in the old places go. Refused until [kinos_summary()] has run and the results are in
+#'   `results/`. Afterwards no step can be rerun; the results can still be read (`read_annual()`,
+#'   `read_pixels()`, the CSV files and maps). Typically 15-20 MB remain, mostly the annual maps.
 #' * `"imagery"`: snowman's raw images (`imagery/*.tif`) whose classification exists. Needed by
 #'   [check_geolocation()], by `snowman::calc_predictors()`, by a reclassification and by ruska.
 #' * `"predictors"`: snowman's predictor rasters (`predictors/`). Needed for a reclassification.
 #'
 #' The scene table of snowman, the classifications, `snow_variables.tif`, the geolocation check, the
-#' weather, `results/` (other than the fold spread) and `summary/` are never removed.
+#' weather (except with `"final"`), `results/` (other than the fold spread) and `summary/` are never
+#' removed.
 #'
 #' @param ls A landscape from [kinos_landscape()].
 #' @param what One or more of `"intermediate"`, `"daily"`, `"models"`, `"observations"`, `"work"`,
-#'   `"imagery"`, `"predictors"`.
+#'   `"final"`, `"imagery"`, `"predictors"`.
 #' @param dry_run If `TRUE` (default), only lists what would be removed and how much space it takes.
 #' @param force Remove the imagery even if [check_geolocation()] has not been run.
 #' @return A table of the files (or folders) and their sizes (MB), invisibly; with `dry_run = FALSE`
@@ -33,15 +40,29 @@
 #' \dontrun{
 #' clean_kinos(ls, c("intermediate", "imagery"))                  # what would go, and how much
 #' clean_kinos(ls, c("intermediate", "imagery"), dry_run = FALSE) # remove it
-#' clean_kinos(ls, "work", dry_run = FALSE)                       # keep only the long-term record
+#' clean_kinos(ls, "work", dry_run = FALSE)                       # keep results, summary and weather
+#' clean_kinos(ls, "final", dry_run = FALSE)                      # keep only the long-term results
 #' }
 #' @export
 clean_kinos <- function(ls, what = "intermediate", dry_run = TRUE, force = FALSE) {
   check_landscape(ls)
-  opts <- c("intermediate", "models", "observations", "imagery", "predictors", "daily", "work")
+  opts <- c("intermediate", "models", "observations", "imagery", "predictors", "daily", "work", "final")
   bad <- setdiff(what, opts)
   if (length(bad)) stop("Unknown part(s): ", paste(bad, collapse = ", "), ". Choose from ", paste(opts, collapse = ", "))
   paths <- character(0)
+  if ("final" %in% what) {
+    need <- c(file.path("summary", "key_numbers.csv"), file.path("results", "annual_recon.csv.gz"))
+    miss <- need[!file.exists(lpath(ls, need))]
+    if (length(miss)) stop("Not cleaned to the final results: missing ", paste(miss, collapse = ", "),
+                           ". Run kinos_summary() (and, for landscapes from before results/, snow_trends() and the analyses) first",
+                           call. = FALSE)
+    old_maps <- lpath(ls, "maps")
+    if (dir.exists(old_maps) && !dir.exists(lpath(ls, "results", "maps")))
+      stop("The maps are still in maps/ (older layout): run map_snow() again, or move them to results/maps/, first", call. = FALSE)
+    keep <- c("summary", "results", "pixels.rds", "kinos.rds")
+    top <- list.files(ls$dir, all.files = TRUE, no.. = TRUE)
+    paths <- c(paths, file.path(ls$dir, setdiff(top, keep)), lpath(ls, "results", "diagnostics", "annual_model_folds.csv.gz"))
+  }
   if ("work" %in% what) {
     what <- union(what, c("intermediate", "daily", "models", "observations"))
     paths <- c(paths, lpath(ls, "results", "diagnostics", "annual_model_folds.csv.gz"))

@@ -115,7 +115,7 @@ ad <- annual_drivers(ls)                              # model-free cross-check: 
 | `results/diagnostics/` | Model skill (`model_cv.csv`, `model_skill.csv`, ...), tuning, removed scenes, sensor effects | `read.csv()` |
 | `weather/daily.csv.gz` | ERA5-Land daily T, P, SW, dewpoint (Td) and VPD (kPa, daily mean of hourly values) | `read_weather()` |
 | `geolocation.csv`, `pixels.rds` | Scene geolocation check; the sampled pixels | `read_geolocation()`, `read_pixels()` |
-| `features.rds`, `curves/`, `model/`, `daily/`, `obs.rds` | Working files: `clean_kinos(ls, "work")` removes them | |
+| `features.rds`, `curves/`, `model/`, `daily/`, `obs.rds` | Working files: `clean_kinos(ls, "work")` removes them; `clean_kinos(ls, "final")` keeps only `summary/`, `results/`, `pixels.rds`, `kinos.rds` | |
 
 Hydrological years start on 1 September by default and are named by the year they end in. The start
 is detected from the snow climatology, or set in the settings. Melt-out and onset are days of the
