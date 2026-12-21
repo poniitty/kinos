@@ -24,7 +24,12 @@ to each day:
 snowfall, positive degree days, radiation-weighted degree days and rain;
 \item \code{bucket1}, \code{bucket2}: simple degree-day snowpacks;
 \item \code{T_d1}, \code{T_m3}, \code{snow_d3}: current weather;
-\item \code{sun_elev}, \code{day_len}, \code{doy_sin}, \code{doy_cos}: season.
+\item \code{sun_elev}, \code{day_len}, \code{doy_sin}, \code{doy_cos}: season;
+\item with \code{weather = list(humidity = TRUE)} (needs the dewpoint, downloaded by default): \code{Td_d1} (band
+dewpoint, lapse rate \code{dewpoint_lapse}), \verb{dpdd_m<tau>} (memories of positive dewpoint degree days:
+vapour condensing on the snow) and \code{vpd_d1} (vapour pressure deficit). \code{phase = "wetbulb"} splits
+rain and snow at an approximate wet-bulb temperature (air temperature minus a third of the
+dewpoint depression) instead of the air temperature.
 }
 }
 \details{

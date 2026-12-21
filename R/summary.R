@@ -25,7 +25,7 @@ kn_row <- function(section, metric, value, unit = "", series = "", first = NA, l
 kinos_summary <- function(ls) {
   check_landscape(ls)
   d <- lpath(ls, "summary"); dir.create(d, showWarnings = FALSE)
-  a <- function(f) { p <- lpath(ls, "analyses", f); if (file.exists(p)) read_csv_any(p) else NULL }
+  a <- function(f) { p <- rfile(ls, f, old = file.path("analyses", f)); if (file.exists(p)) read_csv_any(p) else NULL }
   px <- read_pixels(ls); w <- design_weights(px)
   info <- ls$detected$info; ssn <- season_of(ls)
   kn <- list()
@@ -34,7 +34,7 @@ kinos_summary <- function(ls) {
   # ---- the landscape
   add("landscape", "latitude", info$lat, "deg")
   add("landscape", "longitude", info$lon, "deg")
-  add("landscape", "area", info$n_valid * 900 / 1e6, "km2", description = "land area analysed (30 m cells after masking)")
+  add("landscape", "area", (info$n_cells %||% info$n_valid) * 900 / 1e6, "km2", description = "area of the landscape raster cells with data")
   add("landscape", "mean_elevation", info$mean_elev, "m")
   add("landscape", "elevation_p05", stats::quantile(px$elev, 0.05), "m", description = "5th percentile of the sampled pixels")
   add("landscape", "elevation_p95", stats::quantile(px$elev, 0.95), "m")
@@ -42,14 +42,34 @@ kinos_summary <- function(ls) {
   add("landscape", "hydro_year_start_month", ssn$start, "month", description = paste("season regime:", ssn$regime))
   sc <- if (file.exists(lpath(ls, "scenes.rds"))) readRDS(lpath(ls, "scenes.rds")) else NULL
   if (!is.null(sc)) add("landscape", "n_scenes", sum(sc$keep), "", description = "images used")
-  cv <- if (file.exists(lpath(ls, "model", "cv.csv"))) read_csv_any(lpath(ls, "model", "cv.csv")) else NULL
+  fcv <- rfile(ls, "diagnostics", "model_cv.csv", old = file.path("model", "cv.csv"))
+  cv <- if (file.exists(fcv)) read_csv_any(fcv) else NULL
   if (!is.null(cv)) {
     add("model", "brier_oof", cv$brier[cv$years == "all"], "", description = "out-of-fold Brier score of the daily model")
     add("model", "skill_oof", cv$skill[cv$years == "all"], "", description = "Brier skill against the pixel climatology")
   }
 
+  tl <- a("treeline.csv")
+  if (!is.null(tl)) {
+    add("landscape", "treeline_detected", as.numeric(tl$detected[1]), "", description = "an elevational forest line was found and the forest belt masked")
+    if (isTRUE(as.logical(tl$detected[1]))) {
+      add("landscape", "treeline_elevation", tl$z_mean[1], "m", description = "mean elevation of the masking line (aspect and position dependent)")
+      add("landscape", "treeline_north_minus_south", tl$z_north[1] - tl$z_south[1], "m", description = "line on north- minus south-facing slopes")
+    }
+  }
+  sca <- a("landscape_sca_daily.csv.gz")
+  if (!is.null(sca)) {
+    add("landscape", "analysed_area", info$n_valid * 900 / 1e6, "km2",
+        description = "area of the snow-cover estimates (excluded land cover, glaciers and forest belt left out)")
+    add("landscape_snow", "sca_daily_first_year", min(sca$hyear), "year", description = "landscape_sca_daily.csv.gz: daily snow-covered area with SE")
+    add("landscape_snow", "sca_se_recon_mean", mean(sca$se[sca$source == "recon"]), "share", "recon", description = "mean daily SE (sampling)")
+    if (any(sca$source == "model"))
+      add("landscape_snow", "sca_se_model_mean", mean(sca$se[sca$source == "model"]), "share", "model", description = "mean daily SE (sampling and model error)")
+  }
+
   # ---- pixel trends (design-weighted landscape means)
-  pt <- if (file.exists(lpath(ls, "pixel_trends.csv"))) read_csv_any(lpath(ls, "pixel_trends.csv")) else NULL
+  fpt <- rfile(ls, "pixel_trends.csv")
+  pt <- if (file.exists(fpt)) read_csv_any(fpt) else NULL
   if (!is.null(pt)) {
     wi <- w[match(pt$pix, px$pix)]
     for (sr in c("combined", "recon")) for (v in c("sdd", "onset", "scd")) {
@@ -140,39 +160,39 @@ kinos_summary <- function(ls) {
 }
 
 write_readme <- function(ls, d, kn) {
-  ex <- function(p) file.exists(lpath(ls, p))
-  rel <- function(p) if (ex(p)) sprintf("`%s`", p) else NULL
+  ex <- function(...) file.exists(lpath(ls, "results", ...))
+  maps <- if (ex("maps")) list.files(lpath(ls, "results", "maps"), pattern = "\\.tif$") else character(0)
   lines <- c(
     sprintf("# kinos outputs: %s", ls$site_name), "",
-    sprintf("Written %s by kinos %s. All days are days of the hydrological year (day 1 = 1 %s) unless said otherwise.",
-            format(Sys.time(), "%Y-%m-%d"), as.character(utils::packageVersion("kinos")), month.name[season_of(ls)$start]), "",
-    "## Start here", "",
-    "* `summary/key_numbers.csv`: the main numbers, one per row (section, metric, value, unit, series, first and last year, description). The same rows for every landscape: stack them with `collect_summaries()`.",
-    "* `summary/pixels.csv.gz`: one row per sampled 30 m pixel: position (`x`, `y`, CRS of the landscape), terrain, mean snow, trends and the analyses below (columns prefixed `cc_` climate controls, `exp_recon_`/`exp_model_` thermal exposure, `chg_` change and variability). `design_w` weights the random pixels to the whole landscape (study points have none).",
-    "* `summary/landscape_annual.csv`: snow cover of the whole landscape per year.", "",
+    sprintf("Written %s by kinos %s. Days are days of the hydrological year (day 1 = 1 %s) unless said otherwise.",
+            format(Sys.time(), "%Y-%m-%d"), as.character(utils::packageVersion("kinos")), month.name[season_of(ls)$start]),
     "Series: `recon` image-anchored reconstruction (Landsat years); `model` the daily model alone (every year with weather, consistent through time); `combined` the reconstruction extended back with the model, shifted by their mean difference.", "",
-    "## Maps (30 m, `maps/`)", "",
-    if (ex("maps")) paste0("* `maps/", list.files(lpath(ls, "maps"), pattern = "\\.tif$"), "`") else "* (not made)",
-    "", "`<metric>_annual.tif`: one layer per hydrological year (melt-out `sdd`, `onset`, snow-covered days `scd`); `trends_<first>_<last>.tif`: trend layers (days per decade) and persistence class.", "",
-    "## Analyses (`analyses/`)", "",
+    "## summary/ (start here)", "",
     "| File | Content |", "|---|---|",
-    "| `landscape_daily.csv.gz` | share of the landscape snow-covered per day (`cover`), per series |",
-    "| `landscape_annual.csv` | per year: `snow_days` (landscape mean), `melt90`/`melt50`/`melt10` (day the cover falls below 90/50/10 %), `onset50`, `min_cover` (end-of-summer snow) |",
-    "| `landscape_monthly.csv`, `landscape_trends.csv` | monthly cover; trends per decade with AR(1)-adjusted SE |",
-    "| `climate_controls_pixels.csv` | per pixel: melt-out regressed on accumulation snowfall and temperature, melt-period warmth and radiation (`b_` days per SD, `u_` per unit, `share_` Shapley shares of R2, `winter_share`, `temperature_share`, `contrib_` trend contributions in days per decade) |",
-    "| `climate_controls_relations.csv`, `_bins.csv`, `_summary.csv` | the same related to terrain and mean snow across pixels; by quintiles; landscape means |",
-    "| `exposure_*_<series>.csv` | degree days and radiation of the snow-free period; trend split into climate, snow and interaction parts |",
+    "| `key_numbers.csv` | the main numbers, one per row (section, metric, value, unit, series, first and last year, description); the same rows for every landscape: stack them with `collect_summaries()` |",
+    "| `pixels.csv.gz` | one row per sampled 30 m pixel: position (`x`, `y`, CRS of the landscape), terrain, mean snow, trends and the analyses (`cc_` climate controls, `exp_recon_`/`exp_model_` thermal exposure, `chg_` change and variability); `design_w` weights the random pixels to the analysed area |",
+    "| `landscape_annual.csv` | snow cover of the whole landscape per year |",
+    "| `README.md` | this file |", "",
+    "## results/", "",
+    "| File | Content |", "|---|---|",
+    "| `landscape_sca_daily.csv.gz` | daily snow-covered area of the whole period: share (`sca`) and km2 of the analysed area, SE (sampling; before the images also model error), `source`, and the `recon` and `model` series as they are |",
+    "| `landscape_annual.csv`, `landscape_monthly.csv`, `landscape_trends.csv` | per year: landscape snow days, days the cover falls below 90/50/10 % (`melt90`, `melt50`, `melt10`), `onset50`, end-of-summer cover; monthly cover; trends per decade (AR(1)-adjusted SE) |",
+    "| `annual_recon.csv.gz`, `annual_model.csv.gz` | melt-out (`sdd`), onset and snow days (`scd`) per pixel and year (`read_annual()`; 367 = snow survived the summer) |",
+    "| `pixel_trends.csv` | trends per pixel and series, persistence class |",
+    "| `climate_controls_*.csv` | melt-out against accumulation snowfall and temperature, melt-period warmth and radiation: per pixel (`b_` days per SD, `u_` per unit, `share_` Shapley shares of R2, `winter_share`, `temperature_share`, `contrib_` trend contributions), across pixels (`_relations`), by quintiles (`_bins`), landscape means (`_summary`) |",
+    "| `exposure_*_<series>.csv(.gz)` | degree days and radiation of the snow-free period per pixel and year; trend split into climate, snow and interaction parts |",
     "| `change_pixels.csv`, `change_relations.csv`, `change_rtm_check.csv` | trends and year-to-year variability per pixel; their relation to terrain and mean snow; regression-to-the-mean check |",
-    "", "## Other files", "",
-    "| File | Content |", "|---|---|",
-    "| `annual_recon.csv.gz`, `annual_model.csv.gz` | melt-out, onset, snow days per pixel and year (read with `read_annual()`) |",
-    "| `pixel_trends.csv` | trends per pixel and series |",
-    "| `pixels.rds` | the sampled pixels (`read_pixels()`) |",
-    "| `daily/` | daily snow probability per pixel (`read_daily_snow()`), compressed |",
-    "| `model/` | daily model, cross-validation skill (`cv.csv`, `skill.csv`) |",
-    "| `weather/` | ERA5-Land daily weather of the landscape |",
-    "", "## Units", "",
-    "Days; trends in days (or shares, degree days, MJ m-2) per decade. Degree days above 0 degC; radiation shortwave at the surface, terrain-corrected (beam on the slope, no cast shadows). Temperature downscaled with a constant lapse rate (no inversions).")
+    "| `drivers/` | model-based sensitivity, trend attribution and annual drivers (if run) |",
+    if (ex("treeline.csv")) "| `treeline.csv`, `tundra.gpkg`, `tundra.tif` | the elevational treeline (parameters, line by aspect, checks) and the tundra above it, the area analysed |" else NULL,
+    "| `maps/` | 30 m maps (below) |",
+    "| `diagnostics/` | model skill (`model_cv.csv`, `model_skill.csv`, `skill_melt_timing.csv`), reconstruction tuning, removed scenes, sensor effects, season detection, per-fold model spread |", "",
+    "## results/maps/", "",
+    if (length(maps)) paste0("* `", maps, "`") else "* (not made)",
+    "", "`<metric>_annual.tif`: one layer per hydrological year (`sdd`, `onset`, `scd`); `trends_<first>_<last>.tif`: trends (days per decade) and persistence class.", "",
+    "## Working files (removable with `clean_kinos(ls, \"work\")`)", "",
+    "`features.rds`, `curves/` (rebuilt by the steps), `daily/` (daily snow probability per pixel, `read_daily_snow()`), `model/` (fitted models and their weather kit: needed for projections and for rerunning the analyses), `obs.rds`, `scenes.rds`. Kept: `results/`, `summary/`, `weather/` (ERA5-Land daily weather incl. dewpoint and VPD), `pixels.rds`, `geolocation.csv`, `kinos.rds`.", "",
+    "## Units", "",
+    "Days; trends per decade. Snow-covered area as a share of the analysed area (land without the excluded land cover, glaciers and, with the treeline mask, the forest belt). Degree days above 0 degC; shortwave radiation at the surface, terrain-corrected (beam on the slope, no cast shadows); temperature downscaled with a constant lapse rate (no inversions). VPD in kPa.")
   writeLines(lines, file.path(d, "README.md"))
 }
 

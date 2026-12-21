@@ -15,7 +15,7 @@ if needed).}
 \item{period}{Optional \code{c(first, last)} hydrological years.}
 }
 \value{
-A list (\code{annual}, \code{pixels}, \code{bins}, \code{summary}), invisibly; CSV in \verb{analyses/}
+A list (\code{annual}, \code{pixels}, \code{bins}, \code{summary}), invisibly; CSV in \verb{results/}
 (\code{exposure_annual.csv.gz}, \code{exposure_pixels.csv}, \code{exposure_bins.csv}, \code{exposure_summary.csv}).
 }
 \description{

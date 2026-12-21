@@ -11,11 +11,20 @@ landscape_snow(ls, periods = NULL, smooth_days = 7)
 
 \item{periods}{Optional named list of \code{c(first, last)} hydrological years per series.}
 
-\item{smooth_days}{Running mean (days) for the threshold dates.}
+\item{smooth_days}{Running mean (days) for the threshold dates.
+\strong{Daily snow-covered area of the whole period} (\code{landscape_sca_daily.csv.gz}): the reconstruction
+in the image years, the model before them shifted by the mean difference reconstruction - model of
+the same day of the year (overlap years, smoothed over 31 days), as a share (\code{sca}) and in km2
+(\code{sca_km2}) of the analysed area: the land outside the excluded land cover (forest, water, built-up,
+cropland and their buffers, by default), glaciers and, with the treeline mask, the forest belt. Its
+standard error (\code{se}) is the sampling error of the stratified pixel sample, and before the images
+also the model's error (SD of reconstruction - shifted model by day of the year over the overlap
+years). The uncertainty of the reconstruction itself is not included. \code{sca_model} and \code{sca_recon} are
+the two series as they are.}
 }
 \value{
-A list (\code{daily}, \code{annual}, \code{monthly}, \code{trends}), invisibly; the same as CSV in \verb{analyses/}
-(\code{landscape_daily.csv.gz}, \code{landscape_annual.csv}, \code{landscape_monthly.csv}, \code{landscape_trends.csv}).
+A list (\code{sca}, \code{annual}, \code{monthly}, \code{trends}), invisibly; the same as CSV in \verb{results/}
+(\code{landscape_sca_daily.csv.gz}, \code{landscape_annual.csv}, \code{landscape_monthly.csv}, \code{landscape_trends.csv}).
 }
 \description{
 Pixel-free summaries: the share of the landscape that is snow-covered on each day (the design-weighted

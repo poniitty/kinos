@@ -122,8 +122,7 @@ snow_sensitivity <- function(ls, dT = 1, dP = 0.10, t_months = NULL, p_months = 
   sdT <- stats::sd(Tm); cvP <- stats::sd(Ps) / mean(Ps)
   eT <- abs(out$sdd_warm) / dT * sdT; eP <- abs(out$sdd_wet) / dP * cvP
   out$control <- ifelse(eT + eP > 0, eT / (eT + eP), NA_real_)
-  dir.create(lpath(ls, "drivers"), showWarnings = FALSE)
-  utils::write.csv(out, lpath(ls, "drivers", "sensitivity.csv"), row.names = FALSE)
+  utils::write.csv(out, rpath(ls, "drivers", "sensitivity.csv"), row.names = FALSE)
   wm <- function(v) stats::weighted.mean(out[[v]], out$design_w, na.rm = TRUE)
   msg("  %+.1f C: melt-out %+.1f d, onset %+.1f d, snow days %+.1f d (landscape mean)", dT,
       wm("sdd_warm"), wm("onset_warm"), wm("scd_warm"))
@@ -205,9 +204,8 @@ attribute_trends <- function(ls, period = c(1976, 2026)) {
     out[[paste0(v, "_due_T")]] <- tr[, "actual"] - tr[, "no_T"]
     out[[paste0(v, "_due_P")]] <- tr[, "actual"] - tr[, "no_P"]
   }
-  dir.create(lpath(ls, "drivers"), showWarnings = FALSE)
-  utils::write.csv(out, lpath(ls, "drivers", sprintf("attribution_%d_%d.csv", period[1], period[2])), row.names = FALSE)
-  utils::write.csv(wt, lpath(ls, "drivers", sprintf("weather_trends_%d_%d.csv", period[1], period[2])), row.names = FALSE)
+  utils::write.csv(out, rpath(ls, "drivers", sprintf("attribution_%d_%d.csv", period[1], period[2])), row.names = FALSE)
+  utils::write.csv(wt, rpath(ls, "drivers", sprintf("weather_trends_%d_%d.csv", period[1], period[2])), row.names = FALSE)
   wm <- function(v) stats::weighted.mean(out[[v]], out$design_w, na.rm = TRUE)
   for (v in c("sdd", "onset", "scd"))
     msg("  %-5s trend %+.2f d/decade: due to temperature %+.2f, to precipitation %+.2f; left with both removed %+.2f",
@@ -296,12 +294,11 @@ annual_drivers <- function(ls, series = "combined", period = NULL, spring_days =
   smry <- data.frame(term = c("winter snowfall", "spring warmth"), mean = c(ps$mu, pw$mu), se = c(ps$se_mu, pw$se_mu),
                      sd_between_pixels = c(ps$tau, pw$tau), n_pixels = sum(is.finite(out$b_snow)))
   attr(out, "summary") <- smry
-  dir.create(lpath(ls, "drivers"), showWarnings = FALSE)
-  utils::write.csv(out, lpath(ls, "drivers", "annual_drivers.csv"), row.names = FALSE)
+  utils::write.csv(out, rpath(ls, "drivers", "annual_drivers.csv"), row.names = FALSE)
   msg("Annual drivers of melt-out (%s, %d-%d, %d pixels; days per SD):", series, min(yrs), max(yrs), smry$n_pixels[1])
   msg("  winter snowfall %+.1f (SE %.1f, SD between pixels %.1f); spring warmth %+.1f (SE %.1f, SD %.1f); median R2 %.2f",
       ps$mu, ps$se_mu, ps$tau, pw$mu, pw$se_mu, pw$tau, stats::median(out$r2, na.rm = TRUE))
-  fs <- lpath(ls, "drivers", "sensitivity.csv")
+  fs <- rfile(ls, "drivers", "sensitivity.csv")
   if (file.exists(fs)) {
     sen <- read_csv_any(fs)
     r <- suppressWarnings(stats::cor(1 - out$snow_share, sen$control[match(out$pix, sen$pix)], use = "complete.obs", method = "spearman"))

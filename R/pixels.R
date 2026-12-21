@@ -6,6 +6,8 @@
 #' lattice (every `thin_step`th row and column). The latest-melting tail (top 5 % of snow-cover
 #' duration by default) is a separate stratum with a fixed number of pixels. Pixels of excluded land
 #' cover (and those within `esalc_buffer_px` pixels of it) and near glacier outlines are not sampled.
+#' With `pixels = list(treeline = list(mask = TRUE))`, neither are those below an elevational treeline
+#' ([find_treeline()]; only where a clear one is found).
 #'
 #' Static context per pixel: elevation, slope, northness, eastness, a late-spring clear-sky
 #' radiation index, topographic position at ~150 m and ~1 km, snow-cover duration, land cover and
@@ -25,7 +27,7 @@
 #'   model, reconstruction) take roughly proportionally longer and more memory. The value used is
 #'   stored in the landscape's settings. Fewer pixels are sampled if the landscape has fewer valid
 #'   cells on the thinned lattice (`thin_step`).
-#' @return The landscape, invisibly; `pixels.rds` and `season.csv` in its folder (read the pixels
+#' @return The landscape, invisibly; `pixels.rds` in its folder and `results/diagnostics/season.csv` (read the pixels
 #'   with [read_pixels()]).
 #' @export
 sample_pixels <- function(ls, points = NULL, id_col = NULL, n = NULL) {
@@ -43,7 +45,7 @@ sample_pixels <- function(ls, points = NULL, id_col = NULL, n = NULL) {
   }
   s <- ls$settings; sp <- s$pixels
   set.seed(s$seed)
-  L <- landscape_layers(ls)
+  L <- landscape_layers(ls, recompute_treeline = TRUE)
   V <- L$V; valid <- L$valid
   msg("%s: %d valid cells of %d", ls$site_name, sum(valid), length(valid))
 
@@ -125,13 +127,13 @@ sample_pixels <- function(ls, points = NULL, id_col = NULL, n = NULL) {
   pixels$band <- as.integer(floor((pixels$elev - z0) / bm) + 1)
   info <- list(lon = L$lonlat[[1]], lat = L$lonlat[[2]], crs = terra::crs(L$stack), extent = e,
                z_bands = z0 + (seq_len(max(pixels$band)) - 0.5) * bm, n_clusters = K,
-               mean_elev = mean(V$elev[valid]), n_valid = sum(valid))
+               mean_elev = mean(V$elev[valid]), n_valid = sum(valid), n_cells = L$n_cells)
 
   # ---- season regime
   ssn <- detect_season(L$sv, valid, info$lat, s)
   ls$detected$season <- list(regime = ssn$regime, hydro_start_month = as.integer(ssn$hydro_start_month))
   ls$detected$info <- info
-  utils::write.csv(ssn, lpath(ls, "season.csv"), row.names = FALSE)
+  utils::write.csv(ssn, rpath(ls, "diagnostics", "season.csv"), row.names = FALSE)
   msg("Season: %s, hydrological year from 1 %s (%s)", ssn$regime, month.name[ssn$hydro_start_month], ssn$source)
 
   saveRDS(pixels, lpath(ls, "pixels.rds"))
@@ -165,7 +167,7 @@ season_of <- function(ls) {
 # ---- static layers and sampling mask ------------------------------------------------------------------
 # snow variables, terrain, late-spring radiation index, topographic position; cells excluded by land
 # cover (with buffer) and glacier outlines (with buffer)
-landscape_layers <- function(ls, buffer_px = ls$settings$pixels$esalc_buffer_px) {
+landscape_layers <- function(ls, buffer_px = ls$settings$pixels$esalc_buffer_px, recompute_treeline = FALSE) {
   sp <- ls$settings$pixels
   sv <- terra::rast(ls$snow_vars)
   elev <- sv$elevation
@@ -225,7 +227,12 @@ landscape_layers <- function(ls, buffer_px = ls$settings$pixels$esalc_buffer_px)
     msg("Glacier outlines: %d valid cells within %d m excluded", sum(valid & ng), sp$glacier_buffer_m)
     valid <- valid & !ng
   }
-  list(sv = sv, stack = stack, V = V, valid = valid, lonlat = lonlat)
+  tc <- treeline_cells(ls, recompute = recompute_treeline)
+  if (!is.null(tc)) {
+    if (recompute_treeline) msg("Treeline: %d valid cells below the line excluded", sum(valid & !tc))
+    valid <- valid & tc
+  }
+  list(sv = sv, stack = stack, V = V, valid = valid, lonlat = lonlat, n_cells = sum(!is.na(V$elev) & inside))
 }
 
 # ---- sun geometry -----------------------------------------------------------------------------------

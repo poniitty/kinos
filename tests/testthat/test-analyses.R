@@ -16,6 +16,13 @@ test_that("the analyses and the summary run on a synthetic landscape", {
   ls <- suppressMessages(snow_trends(ls))
 
   lsn <- suppressMessages(landscape_snow(ls))
+  sca <- read.csv(gzfile(file.path(ls$dir, "results", "landscape_sca_daily.csv.gz")))
+  expect_equal(min(sca$hyear), 1986); expect_equal(max(sca$hyear), 2006)
+  expect_true(all(sca$sca >= 0 & sca$sca <= 1 & sca$se >= 0))
+  expect_true(all(c("model", "recon") %in% sca$source))
+  # before the images the model error is added to the sampling error
+  expect_gt(mean(sca$se[sca$source == "model"]), mean(sca$se[sca$source == "recon"]))
+  expect_false(anyDuplicated(sca$date) > 0)
   a <- lsn$annual[lsn$annual$series == "recon", ]
   # the landscape's snow days are the weighted mean of the pixels' snow days
   an <- read_annual(ls, "recon"); px <- read_pixels(ls); w <- design_weights(px)
@@ -35,6 +42,11 @@ test_that("the analyses and the summary run on a synthetic landscape", {
   expect_true(all(c("sdd_trend", "scd_iav") %in% unique(ch$relations$response)))
   kn <- suppressMessages(kinos_summary(ls))
   expect_true(file.exists(file.path(ls$dir, "summary", "README.md")))
+  expect_true(file.exists(file.path(ls$dir, "results", "climate_controls_pixels.csv")))
+  expect_false(dir.exists(file.path(ls$dir, "analyses")))
+  cl <- suppressMessages(clean_kinos(ls, "work"))
+  expect_true(any(grepl("features.rds", cl$path)) && any(grepl("daily", cl$path)))
+  expect_false(any(grepl("results|summary", cl$path) & !grepl("annual_model_folds", cl$path)))
   expect_true(all(c("landscape", "landscape_snow", "climate_controls", "thermal_exposure", "change_controls") %in% kn$section))
   tab <- read.csv(gzfile(file.path(ls$dir, "summary", "pixels.csv.gz")))
   expect_equal(nrow(tab), 150)

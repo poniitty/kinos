@@ -56,7 +56,7 @@ annual_metrics <- function(P, min_run = 10, min_free = 30, melt_from = 123, onse
 #' @export
 read_annual <- function(ls, series = c("combined", "recon", "model")) {
   series <- match.arg(series)
-  fm <- lpath(ls, "annual_model.csv.gz"); fr <- lpath(ls, "annual_recon.csv.gz")
+  fm <- rfile(ls, "annual_model.csv.gz"); fr <- rfile(ls, "annual_recon.csv.gz")
   if (series != "recon" && !file.exists(fm)) stop("Run fit_snow_model() first")
   if (series != "model" && !file.exists(fr)) stop("Run reconstruct_snow() first")
   if (series == "model") return(read_csv_any(fm))

@@ -17,7 +17,8 @@
 #' **Hindcast.** Years without observations (before the images, or gaps) are predicted by the model
 #' trained on all years, with the climatology and snowpack parameters of all years. With the setting
 #' `fold_spread = TRUE` every fold model also predicts every year, and the spread of their annual
-#' metrics is kept as an uncertainty estimate (`annual_model_folds.csv`; K times the prediction time).
+#' metrics is kept as an uncertainty estimate (`results/diagnostics/annual_model_folds.csv.gz`; K times
+#' the prediction time).
 #'
 #' @param ls A landscape after [prepare_observations()] and [prepare_weather()].
 #' **Skill.** The out-of-fold predictions are scored against a baseline that knows the pixel's normal
@@ -119,7 +120,7 @@ fit_snow_model <- function(ls) {
   all <- skill_table(obs, oof_p, oof_p0, list(fold = rep(0L, nrow(obs))))
   all$fold <- NA_integer_; all$years <- "all"
   cv <- rbind(cv, all)[, c("fold", "years", "n", "brier", "brier_base", "skill", "accuracy")]
-  utils::write.csv(cv, lpath(ls, "model", "cv.csv"), row.names = FALSE)
+  utils::write.csv(cv, rpath(ls, "diagnostics", "model_cv.csv"), row.names = FALSE)
   # by season and by melt timing of the pixels (terciles of the long-term snow-cover duration)
   hm <- (obs$month - ssn$start) %% 12L + 1L
   season <- ifelse(hm <= 4, "onset season", ifelse(hm >= 7 & hm <= 11, "melt season", "other"))
@@ -129,7 +130,7 @@ fit_snow_model <- function(ls) {
               skill_table(obs, oof_p, oof_p0, list(season = season, melt_timing = rep("all", nrow(obs)))),
               skill_table(obs, oof_p, oof_p0, list(season = rep("all", nrow(obs)), melt_timing = rep("all", nrow(obs)))))
   sk <- sk[sk$season != "other", ]
-  utils::write.csv(sk, lpath(ls, "model", "skill.csv"), row.names = FALSE)
+  utils::write.csv(sk, rpath(ls, "diagnostics", "model_skill.csv"), row.names = FALSE)
   msg("Out-of-fold skill: Brier %.4f (baseline %.4f, skill score %.2f), accuracy %.3f", all$brier, all$brier_base,
       all$skill, all$accuracy)
   ms <- sk[sk$season == "melt season" & sk$melt_timing != "all", ]
@@ -180,8 +181,8 @@ fit_snow_model <- function(ls) {
   }
   msg("  full model: %d year(s) without observations", length(rest))
   ann <- do.call(rbind, ann); ann <- ann[order(ann$hyear, ann$pix), ]
-  write_csv_gz(ann, lpath(ls, "annual_model.csv.gz"))
-  if (length(spread)) write_csv_gz(do.call(rbind, spread), lpath(ls, "annual_model_folds.csv.gz"))
+  write_csv_gz(ann, rpath(ls, "annual_model.csv.gz"))
+  if (length(spread)) write_csv_gz(do.call(rbind, spread), rpath(ls, "diagnostics", "annual_model_folds.csv.gz"))
   invisible(mark_done(ls, "model", n_rounds = n_rounds, brier = cv$brier[nrow(cv)], years = range(hy)))
 }
 
@@ -289,13 +290,13 @@ model_curve_year <- function(y, W, pixels, clim, pb, model, start_month, yi, n_r
 monotone_vector <- function(fn) {
   m <- integer(length(fn))
   m[grepl("^snow_m|^bucket|^pix_bucket|^snow_d3", fn)] <- 1L
-  m[grepl("^pdd_m|^radpdd_m|^T_d1|^T_m3", fn)] <- -1L
+  m[grepl("^pdd_m|^radpdd_m|^T_d1|^T_m3|^dpdd_m|^Td_d1", fn)] <- -1L
   m
 }
 
 # scenes removed by the scene QC of reconstruct_snow()
 removed_scenes <- function(ls) {
-  f <- lpath(ls, "scenes_removed.csv")
+  f <- rfile(ls, "diagnostics", "scenes_removed.csv", old = "scenes_removed.csv")
   if (!file.exists(f)) return(integer(0))
   x <- read_csv_any(f)
   if (!nrow(x)) integer(0) else unique(as.integer(x$scene))

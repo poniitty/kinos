@@ -9,7 +9,12 @@
 #'   snowfall, positive degree days, radiation-weighted degree days and rain;
 #' * `bucket1`, `bucket2`: simple degree-day snowpacks;
 #' * `T_d1`, `T_m3`, `snow_d3`: current weather;
-#' * `sun_elev`, `day_len`, `doy_sin`, `doy_cos`: season.
+#' * `sun_elev`, `day_len`, `doy_sin`, `doy_cos`: season;
+#' * with `weather = list(humidity = TRUE)` (needs the dewpoint, downloaded by default): `Td_d1` (band
+#'   dewpoint, lapse rate `dewpoint_lapse`), `dpdd_m<tau>` (memories of positive dewpoint degree days:
+#'   vapour condensing on the snow) and `vpd_d1` (vapour pressure deficit). `phase = "wetbulb"` splits
+#'   rain and snow at an approximate wet-bulb temperature (air temperature minus a third of the
+#'   dewpoint depression) instead of the air temperature.
 #'
 #' The series starts `spinup_days` before the first hydrological year, so that the first year has
 #' spun-up memories; that year is the first year of the hindcast. A pixel-calibrated snowpack is added
@@ -51,9 +56,14 @@ landscape_series <- function(w) {
   agg <- function(v) tapply(dd[[v]] * dd$wt, dd$date, sum) / tapply(dd$wt, dd$date, sum)
   d <- data.frame(date = as.Date(names(agg("T"))), T = as.numeric(agg("T")), P = as.numeric(agg("P")),
                   SW = as.numeric(agg("SW")))
+  hum <- intersect(c("Td", "VPD"), names(dd))
+  hum <- hum[vapply(hum, function(v) mean(is.finite(dd[[v]])) > 0.95, logical(1))]
+  for (v in hum) { dv <- dd[is.finite(dd[[v]]), ]
+    a <- tapply(dv[[v]] * dv$wt, dv$date, sum) / tapply(dv$wt, dv$date, sum)
+    d[[v]] <- as.numeric(a[as.character(d$date)]) }
   all <- data.frame(date = seq(min(d$date), max(d$date), by = "day"))
   d <- merge(all, d, all.x = TRUE)
-  for (v in c("T", "P", "SW")) if (anyNA(d[[v]])) {
+  for (v in c("T", "P", "SW", hum)) if (anyNA(d[[v]])) {
     msg("  filling %d missing days of %s", sum(is.na(d[[v]])), v)
     d[[v]] <- stats::approx(seq_along(d[[v]]), d[[v]], seq_along(d[[v]]), rule = 2)$y
   }
@@ -78,7 +88,14 @@ make_weather <- function(d, z_bands, z_ref, lat, sw) {
   nd <- nrow(d); nb <- length(z_bands)
   Tb <- matrix(d$T, nd, nb) + matrix(sw$lapse_rate * (z_bands - z_ref), nd, nb, byrow = TRUE)
   P  <- matrix(d$P, nd, nb)
-  snowf <- P * stats::plogis((sw$rain_snow_T - Tb) / sw$rain_snow_width)
+  has_td <- !is.null(d$Td) && all(is.finite(d$Td))
+  if ((isTRUE(sw$humidity) || identical(sw$phase, "wetbulb")) && !has_td)
+    stop("The settings use humidity, but the weather has no dewpoint: get_weather() again (dewpoint = TRUE)")
+  Tdb <- if (has_td) pmin(matrix(d$Td, nd, nb) + matrix((sw$dewpoint_lapse %||% -0.002) * (z_bands - z_ref), nd, nb, byrow = TRUE), Tb) else NULL
+  # phase by air temperature, or by an approximate wet-bulb temperature (one third of the way from the
+  # air temperature to the dewpoint): in dry air snow falls at higher air temperatures
+  Tph <- if (identical(sw$phase, "wetbulb")) Tb - (Tb - Tdb) / 3 else Tb
+  snowf <- P * stats::plogis((sw$rain_snow_T - Tph) / sw$rain_snow_width)
   rain  <- P - snowf
   pdd   <- pmax(Tb, 0)
   radpdd <- pdd * matrix(d$SW, nd, nb) / 100
@@ -92,9 +109,15 @@ make_weather <- function(d, z_bands, z_ref, lat, sw) {
   band$T_d1    <- Tb
   band$T_m3    <- roll_sum_past(Tb, 3) / 3
   band$snow_d3 <- roll_sum_past(snowf, 3)
+  if (isTRUE(sw$humidity)) {
+    band$Td_d1 <- Tdb
+    dpdd <- pmax(Tdb, 0)                 # positive dewpoint: vapour condenses on the snow and melts it
+    for (tau in sw$dew_tau %||% c(5, 20)) band[[paste0("dpdd_m", tau)]] <- ema_sum(dpdd, tau)
+    band$vpd_d1 <- vpd(Tb, Tdb)
+  }
   doy <- as.integer(format(d$date, "%j"))
   common <- data.frame(sun_elev = noon_elevation(lat, doy), day_len = day_length(lat, doy),
                        doy_sin = sin(2 * pi * doy / 365.25), doy_cos = cos(2 * pi * doy / 365.25))
   list(dates = d$date, bands = z_bands, band = band, common = common,
-       raw = list(T = Tb, snowf = snowf, rain = rain, pdd = pdd))
+       raw = list(T = Tb, snowf = snowf, rain = rain, pdd = pdd, Td = Tdb))
 }

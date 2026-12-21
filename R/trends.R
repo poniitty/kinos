@@ -82,7 +82,7 @@ snow_trends <- function(ls, periods = NULL) {
     if (any(cls != "seasonal"))
       msg("  persistence: %s", paste(sprintf("%s %d", names(tab), as.integer(tab)), collapse = ", "))
   }
-  utils::write.csv(out, lpath(ls, "pixel_trends.csv"), row.names = FALSE)
+  utils::write.csv(out, rpath(ls, "pixel_trends.csv"), row.names = FALSE)
   invisible(mark_done(ls, "trends", periods = per_all))
 }
 

@@ -5,7 +5,7 @@
 #' changed), or a single setting by its own name when that name occurs in one group only.
 #'
 #' Groups:
-#' * `pixels`: the pixel sample (number of random pixels, strata, snowbed tail, clusters, excluded
+#' * `pixels`: the pixel sample (number of random pixels, strata, snowbed tail, clusters, treeline mask, excluded
 #'   land cover, glaciers).
 #' * `observations`: scene quality control and observation weights.
 #' * `weather`: weather source and period, selection of reanalysis cells, elevation bands, rain-snow
@@ -79,7 +79,19 @@ kinos_defaults <- function() list(
     esalc_buffer_px = 1,          # also cells within this many pixels of those classes (mixed pixels)
     esalc_buffer_classes = NULL,  # classes buffered (NULL = all excluded classes)
     glacier_polygons = NULL,      # optional glacier outlines (file or sf); else the land-cover class
-    glacier_buffer_m = 150        # also exclude this far from an outline
+    glacier_buffer_m = 150,       # also exclude this far from an outline
+    # only the tundra above an elevational treeline (find_treeline()); nothing is masked where no clear line is found
+    treeline = list(mask = FALSE,
+                    level = 0.5,          # line where the forest share falls to this fraction of the lowland share
+                    margin_m = 25,        # line lowered by this much (tundra is rather kept than lost)
+                    smooth_m = 300,       # hillside scale of the aspect
+                    spatial = TRUE,       # the line may also tilt gently across the landscape
+                    min_forest = 0.15,    # lowland forest share needed
+                    max_width_m = 400,    # widest forest-tundra transition (10-90 %) accepted
+                    max_forest_above = 0.05,  # most forest accepted among the land cells beyond the transition
+                    min_tundra_share = 0.1,   # least share of the land above the line
+                    min_polygon_m2 = 10000,   # smallest tundra polygon kept in tundra.gpkg
+                    max_cells = 100000)       # cells used in the fit
   ),
   observations = list(
     qc_max_na = 0.9,              # scenes with more missing data are dropped
@@ -107,7 +119,12 @@ kinos_defaults <- function() list(
     bucket_ddf = c(2.5, 5),       # mm/degC/day, two simple degree-day snowpacks per band
     bucket_m_grid = exp(seq(log(0.2), log(5), length.out = 21)),   # pixel accumulation multipliers tried
     bucket_f_grid = c(0.5, 0.8, 1, 1.5, 2.5, 3.5, 5, 7),          # pixel melt factors tried (mm/degC/day)
-    spinup_days = 240             # weather before the first hydrological year (memories, snowpacks)
+    spinup_days = 240,            # weather before the first hydrological year (memories, snowpacks)
+    dewpoint = TRUE,              # download the 2 m dewpoint (Td) and keep the daily vapour pressure deficit (VPD)
+    humidity = FALSE,             # humidity in the daily model: dewpoint and positive-dewpoint memories (needs Td)
+    dewpoint_lapse = -0.002,      # degC per m, dewpoint change with elevation
+    phase = "air",                # rain-snow split by "air" temperature or by an approximate "wetbulb" temperature (needs Td)
+    dew_tau = c(5, 20)            # memories (days) of positive dewpoint degree days (condensation on snow)
   ),
   season = list(
     regime = "auto",              # "auto", "seasonal" or "aseasonal"

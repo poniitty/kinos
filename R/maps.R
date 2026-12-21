@@ -41,7 +41,6 @@ map_snow <- function(ls, method = NULL, n_components = NULL, years = NULL) {
   an <- read_annual(ls, if (identical(mc$series, "raw")) "recon" else "combined")
   if (!is.null(years)) an <- an[an$hyear %in% years, ]
   yrs <- sort(unique(an$hyear))
-  dir.create(lpath(ls, "maps"), showWarnings = FALSE)
   Xn <- mp$X[mp$cells, , drop = FALSE]
   comp <- list()
   for (v in mc$metrics) {
@@ -65,12 +64,12 @@ map_snow <- function(ls, method = NULL, n_components = NULL, years = NULL) {
     r <- terra::rast(mp$template, nlyrs = length(yrs)); names(r) <- yrs
     vals <- matrix(NA_integer_, terra::ncell(r), length(yrs)); vals[mp$cells, ] <- round(P)
     terra::values(r) <- vals
-    f <- lpath(ls, "maps", paste0(v, "_annual.tif"))
+    f <- rpath(ls, "maps", paste0(v, "_annual.tif"))
     write_atomic(r, f, function(x, ff) terra::writeRaster(x, ff, datatype = "INT2S", overwrite = TRUE, filetype = "GTiff",
                                                           gdal = c("COMPRESS=DEFLATE", "PREDICTOR=2")))
     msg("%s: %d yearly maps %d-%d (%s)", v, length(yrs), min(yrs), max(yrs), method)
   }
-  if (length(comp)) utils::write.csv(do.call(rbind, comp), lpath(ls, "maps", "lowrank_components.csv"), row.names = FALSE)
+  if (length(comp)) utils::write.csv(do.call(rbind, comp), rpath(ls, "maps", "lowrank_components.csv"), row.names = FALSE)
   invisible(mark_done(ls, "maps", method = method, n_components = if (method == "lowrank") K else NA))
 }
 
@@ -127,8 +126,7 @@ validate_maps <- function(ls, n_components = c(2, 4, 6, 8), folds = 5, metrics =
     msg("%s: done", v)
   }
   res <- do.call(rbind, out); rownames(res) <- NULL
-  dir.create(lpath(ls, "maps"), showWarnings = FALSE)
-  utils::write.csv(res, lpath(ls, "maps", "validation.csv"), row.names = FALSE)
+  utils::write.csv(res, rpath(ls, "maps", "validation.csv"), row.names = FALSE)
   res
 }
 
@@ -223,7 +221,7 @@ clamp_metric <- function(P, v) {
 map_trends <- function(ls, period = NULL, chunk = 50000L) {
   check_landscape(ls)
   if (!requireNamespace("lightgbm", quietly = TRUE)) stop("map_trends() needs the lightgbm package")
-  f <- function(v) lpath(ls, "maps", paste0(v, "_annual.tif"))
+  f <- function(v) rfile(ls, "maps", paste0(v, "_annual.tif"))
   if (!all(file.exists(f(c("sdd", "onset", "scd"))))) stop("run map_snow() first")
   R <- lapply(stats::setNames(c("sdd", "onset", "scd"), c("sdd", "onset", "scd")), function(v) terra::rast(f(v)))
   yrs <- as.integer(names(R$sdd))
@@ -271,7 +269,7 @@ map_trends <- function(ls, period = NULL, chunk = 50000L) {
   }
   r <- terra::rast(R$sdd, nlyrs = ncol(out)); names(r) <- colnames(out)
   terra::values(r) <- out
-  fo <- lpath(ls, "maps", sprintf("trends_%d_%d.tif", period[1], period[2]))
+  fo <- rpath(ls, "maps", sprintf("trends_%d_%d.tif", period[1], period[2]))
   write_atomic(r, fo, function(x, ff) terra::writeRaster(x, ff, datatype = "FLT4S", overwrite = TRUE, filetype = "GTiff",
                                                          gdal = c("COMPRESS=DEFLATE", "PREDICTOR=3")))
   tab <- table(factor(out[, 1], 1:4, c("seasonal", "occasional", "frequent", "perennial")))

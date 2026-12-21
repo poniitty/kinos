@@ -8,7 +8,8 @@ climate_controls(
   ls,
   series = c("recon", "combined", "model"),
   period = NULL,
-  melt_days = 60
+  melt_days = 60,
+  min_years = 15
 )
 }
 \arguments{
@@ -19,9 +20,11 @@ climate_controls(
 \item{period}{Optional \code{c(first, last)} hydrological years.}
 
 \item{melt_days}{Length of the melt window (days before the mean melt-out).}
+
+\item{min_years}{Fewest snow-free years a pixel needs (four predictors are estimated).}
 }
 \value{
-A list (\code{pixels}, \code{relations}, \code{bins}, \code{summary}), invisibly; CSV in \verb{analyses/}
+A list (\code{pixels}, \code{relations}, \code{bins}, \code{summary}), invisibly; CSV in \verb{results/}
 (\code{climate_controls_pixels.csv}, \code{climate_controls_relations.csv}, \code{climate_controls_bins.csv}).
 }
 \description{

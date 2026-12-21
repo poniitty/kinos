@@ -1,0 +1,58 @@
+fake_treeline_site <- function(forest = TRUE, base = tempfile("tl_")) {
+  set.seed(3)
+  d <- file.path(base, "tl"); dir.create(d, recursive = TRUE)
+  n <- 160
+  r <- terra::rast(nrows = n, ncols = n, xmin = 500000, xmax = 500000 + 30 * n, ymin = 7650000, ymax = 7650000 + 30 * n,
+                   crs = "EPSG:32634")
+  xy <- terra::xyFromCell(r, seq_len(terra::ncell(r)))
+  u <- (xy[, 1] - 500000) / (30 * n); v <- (xy[, 2] - 7650000) / (30 * n)
+  # a ridge in the middle, running north-south: east- and west-facing slopes, plus a north-south tilt
+  elev <- 300 + 700 * (1 - abs(u - 0.5) * 2) + 200 * v + 15 * sin(xy[, 1] / 90) * sin(xy[, 2] / 90)
+  er <- terra::setValues(r, elev)
+  ter <- terra::terrain(terra::focal(er, w = 11, fun = "mean", na.rm = TRUE), v = c("slope", "aspect"), unit = "radians")
+  east <- terra::values(sin(ter$aspect) * sin(ter$slope), mat = FALSE); east[is.na(east)] <- 0
+  # true line 700 m, 60 m higher on west-facing (afternoon sun) slopes per 0.25 of westness
+  ztl <- 700 - 240 * east
+  pf <- 0.7 * stats::plogis((ztl - elev) / 25)
+  lc <- if (forest) ifelse(stats::runif(length(elev)) < pf, 1, 3) else rep(3, length(elev))
+  sv <- c(terra::setValues(r, 150 + elev / 20 + stats::rnorm(length(elev), 0, 5)), er, terra::setValues(r, lc)); names(sv) <- c("scd", "elevation", "esalc")
+  terra::writeRaster(sv, file.path(d, "snow_variables.tif"))
+  dir.create(file.path(d, "classifications")); dir.create(file.path(d, "imagery"))
+  cl <- rep(terra::setValues(r, 1), 6); names(cl) <- c("class", "land", "water", "snow", "cloud", "artif")
+  f1 <- "LC08_L2SP_196013_20200701_20200708_02_T1_100000GMT.tif"
+  terra::writeRaster(cl, file.path(d, "classifications", f1), datatype = "INT1U")
+  utils::write.csv(data.frame(file = f1, date = "2020-07-01"), file.path(d, "imagery", "lss_final.csv"), row.names = FALSE)
+  ls <- kinos_landscape("tl", snowman_dir = base, settings = kinos_settings(n_random = 200, thin_step = 2))
+  list(ls = ls, elev = elev, east = east, ztl = ztl)
+}
+
+test_that("the treeline is found where forest gives way with elevation, aspect-dependent", {
+  f <- fake_treeline_site()
+  tl <- suppressMessages(find_treeline(f$ls, margin_m = 0))
+  expect_true(tl$detected)
+  p <- tl$params
+  expect_equal(p$z_flat, 700, tolerance = 40)                 # the true line on flat ground
+  expect_lt(p$z_east, p$z_west)                               # higher on west-facing slopes, as simulated
+  expect_true(file.exists(file.path(f$ls$dir, "results", "tundra.gpkg")))
+  pol <- sf::st_read(file.path(f$ls$dir, "results", "tundra.gpkg"), quiet = TRUE)
+  expect_gt(sum(pol$area_km2), 1)
+  # the margin lowers the line: more tundra
+  tl2 <- suppressMessages(find_treeline(f$ls, margin_m = 50, write = FALSE))
+  expect_gt(tl2$params$tundra_share, p$tundra_share)
+  # the mask in the sample: no pixel well below the line
+  ls <- f$ls; ls$settings$pixels$treeline$mask <- TRUE
+  ls <- suppressMessages(sample_pixels(ls))
+  px <- read_pixels(ls)
+  zt <- f$ztl[px$cell]
+  expect_lt(mean(px$elev < zt - 100), 0.01)
+})
+
+test_that("no forest, no treeline: nothing masked", {
+  f <- fake_treeline_site(forest = FALSE)
+  tl <- suppressMessages(find_treeline(f$ls))
+  expect_false(tl$detected)
+  expect_match(tl$params$reason, "lowland forest share")
+  ls <- f$ls; ls$settings$pixels$treeline$mask <- TRUE
+  ls <- suppressMessages(sample_pixels(ls))
+  expect_equal(nrow(read_pixels(ls)), 200)
+})

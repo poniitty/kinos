@@ -21,7 +21,7 @@ changed), or a single setting by its own name when that name occurs in one group
 \details{
 Groups:
 \itemize{
-\item \code{pixels}: the pixel sample (number of random pixels, strata, snowbed tail, clusters, excluded
+\item \code{pixels}: the pixel sample (number of random pixels, strata, snowbed tail, clusters, treeline mask, excluded
 land cover, glaciers).
 \item \code{observations}: scene quality control and observation weights.
 \item \code{weather}: weather source and period, selection of reanalysis cells, elevation bands, rain-snow

@@ -1,5 +1,27 @@
 # kinos (development version)
 
+## Dewpoint, output layout, daily snow-covered area, treeline
+
+* Weather: the 2 m dewpoint is downloaded with the other ERA5(-Land) variables (`weather = list(dewpoint
+  = TRUE)`, default). Caches from before are downloaded again once. The daily weather holds `Td` (daily
+  mean) and `VPD` (kPa, daily mean of the hourly deficits; the deficit of daily means would be too small).
+  `sat_vp()` and `vpd()` compute them. A raster archive can give `Td` in `era_var_map()`.
+* Optional humidity in the daily model: `weather = list(humidity = TRUE)` adds the band dewpoint,
+  memories of positive dewpoint degree days (condensation on the snow) and the VPD; `phase =
+  "wetbulb"` splits rain and snow at an approximate wet-bulb temperature. Off by default until tested.
+* Outputs: all results in `results/` (annual tables, trends, maps, analyses, drivers, treeline;
+  diagnostics such as model skill in `results/diagnostics/`), the key summary in `summary/`. Results in
+  the old places are still read. `clean_kinos(ls, "work")` removes all working files (features, curves,
+  models, daily probabilities, observations, per-fold model spread) and keeps the long-term record.
+* `landscape_snow()` writes `results/landscape_sca_daily.csv.gz`: the daily snow-covered area of the
+  whole period (reconstruction, the model before it shifted by the mean difference by day of the
+  year) in share and km2 of the analysed area, with SE (sampling of the stratified pixel design; before
+  the images also the model error).
+* `find_treeline()`: the elevational treeline from WorldCover forest and elevation (aspect of the
+  hillside, gentle planar trend), drawn conservatively; used only where the forest-tundra transition
+  is clear. `pixels = list(treeline = list(mask = TRUE))` samples only the tundra above it (and the
+  maps and snow-covered area follow); `results/tundra.gpkg` holds the tundra polygons.
+
 ## Analyses and packaged outputs
 
 * Daily snow probabilities are stored: `reconstruct_snow()` writes the image-anchored ones

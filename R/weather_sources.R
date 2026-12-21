@@ -95,11 +95,11 @@ weather_for_areas <- function(areas, source, years, s, dir, vars, max_active, po
   to <- if (is.null(years)) latest else min(latest, as.Date(sprintf("%d-12-31", years[2])))
   if (from > to) stop("No ", src$label, " data for the years asked (", source, " starts ", src$start, ")")
   all_cells <- unique(do.call(rbind, cells)[, c("cell_id", "lon", "lat")])
-  fetch_cells(all_cells, source, from, to, max_active, poll)
+  fetch_cells(all_cells, source, from, to, max_active, poll, dewpoint = !isFALSE(s$dewpoint))
   lapply(cells, function(cl) {
     daily <- do.call(rbind, lapply(cl$cell_id, function(id) {
       d <- read_cell_cache(source, id)
-      d <- d[d$date >= from & d$date <= to, , drop = FALSE]
+      d <- d[d$date >= from & d$date <= to, setdiff(names(d), "dew"), drop = FALSE]
       cbind(cell_id = rep(id, nrow(d)), d)
     }))
     structure(list(cells = cl, daily = daily, source = source), class = "kinos_weather")
@@ -110,16 +110,22 @@ cache_file <- function(source, id) file.path(kinos_cache(), source, paste0(id, "
 
 read_cell_cache <- function(source, id) {
   f <- cache_file(source, id)
-  if (!file.exists(f)) return(data.frame(date = as.Date(character(0)), T = numeric(0), P = numeric(0), SW = numeric(0)))
-  d <- read_csv_any(f); d$date <- as.Date(d$date); d
+  if (!file.exists(f)) return(data.frame(date = as.Date(character(0)), T = numeric(0), P = numeric(0), SW = numeric(0),
+                                         Td = numeric(0), VPD = numeric(0), dew = integer(0)))
+  d <- read_csv_any(f); d$date <- as.Date(d$date)
+  for (v in c("Td", "VPD")) if (is.null(d[[v]])) d[[v]] <- rep(NA_real_, nrow(d))
+  if (is.null(d$dew)) d$dew <- rep(0L, nrow(d))      # 1: downloaded with the dewpoint asked for
+  d
 }
 
 # Download the days from..to that are missing from the cache of each cell
-fetch_cells <- function(cells, source, from, to, max_active = 8, poll = 30) {
+fetch_cells <- function(cells, source, from, to, max_active = 8, poll = 30, dewpoint = TRUE) {
   src <- weather_sources()[[source]]
   parts <- list()
   for (k in seq_len(nrow(cells))) {
-    have <- read_cell_cache(source, cells$cell_id[k])$date
+    cc <- read_cell_cache(source, cells$cell_id[k])
+    # days already cached (with the dewpoint, if asked: caches from before it are downloaded again)
+    have <- if (dewpoint) cc$date[cc$dew %in% 1] else cc$date
     gaps <- if (!length(have)) list(c(from, to)) else {
       g <- list()
       if (min(have) > from) g[[length(g) + 1]] <- c(from, min(have) - 1)
@@ -139,7 +145,8 @@ fetch_cells <- function(cells, source, from, to, max_active = 8, poll = 30) {
   if (!length(parts)) return(invisible(NULL))
   tasks <- do.call(rbind, parts)
   tasks$inputs <- lapply(seq_len(nrow(tasks)), function(i) list(
-    variable = I(c("2m_temperature", "total_precipitation", "surface_solar_radiation_downwards")),
+    variable = I(c("2m_temperature", "total_precipitation", "surface_solar_radiation_downwards",
+                   if (dewpoint) "2m_dewpoint_temperature")),
     location = list(longitude = cells$lon[tasks$cell[i]], latitude = cells$lat[tasks$cell[i]]),
     date = I(paste0(format(tasks$a[i]), "/", format(tasks$b[i]))),
     data_format = "csv"))
@@ -153,8 +160,11 @@ fetch_cells <- function(cells, source, from, to, max_active = 8, poll = 30) {
     k <- res$cell[i]; id <- cells$cell_id[k]
     new <- hourly_to_daily(read_cds_series(res$dest[i]), cells$lon[k])
     new <- new[new$date >= res$from[i] & new$date <= res$to[i], , drop = FALSE]
+    new$dew <- rep(as.integer(dewpoint), nrow(new))
     old <- read_cell_cache(source, id)
-    d <- rbind(old[!old$date %in% new$date, , drop = FALSE], new)
+    old <- old[!old$date %in% new$date, , drop = FALSE]
+    for (v in setdiff(names(new), names(old))) old[[v]] <- rep(NA_real_, nrow(old))
+    d <- rbind(old[, names(new), drop = FALSE], new)
     write_csv_gz(d[order(d$date), ], cache_file(source, id))
     unlink(res$dest[i])
   }
@@ -178,7 +188,7 @@ read_cds_series <- function(f) {
   if (is.na(tcol)) stop("No time column in ", basename(f), " (columns: ", paste(names(d), collapse = ", "), ")")
   out <- data.frame(time = as.POSIXct(d[[tcol]], tz = "UTC", tryFormats = c("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d")))
   alias <- list(t2m = c("t2m", "2m_temperature"), tp = c("tp", "total_precipitation"),
-                ssrd = c("ssrd", "surface_solar_radiation_downwards"))
+                ssrd = c("ssrd", "surface_solar_radiation_downwards"), d2m = c("d2m", "2m_dewpoint_temperature"))
   for (v in names(alias)) {
     col <- intersect(alias[[v]], names(d))[1]
     if (!is.na(col)) out[[v]] <- as.numeric(d[[col]])
@@ -220,13 +230,22 @@ hourly_to_daily <- function(h, lon) {
     stats::setNames(as.numeric(v), names(n))
   }
   Tm <- agg(h$t2m - 273.15, day_inst, mean)
+  Td <- VPD <- NULL
+  if ("d2m" %in% names(h)) {
+    Td <- agg(h$d2m - 273.15, day_inst, mean)
+    # daily mean of the hourly vapour pressure deficit (kPa): the deficit of the daily means would be
+    # too small, saturation vapour pressure being convex in temperature
+    VPD <- agg(pmax(sat_vp(h$t2m - 273.15) - sat_vp(h$d2m - 273.15), 0), day_inst, mean)
+  }
   P <- if ("tp" %in% names(h)) agg(pmax(h$tp, 0) * 1000, day_acc, sum) else NULL
   SW <- if ("ssrd" %in% names(h)) agg(pmax(h$ssrd, 0), day_acc, sum) / 86400 else NULL
   days <- sort(unique(c(names(Tm), names(P), names(SW))))
   out <- data.frame(date = as.Date(days), T = round(Tm[days], 3),
                     P = if (is.null(P)) NA_real_ else round(P[days], 4),
-                    SW = if (is.null(SW)) NA_real_ else round(SW[days], 3), row.names = NULL)
-  out[stats::complete.cases(out), , drop = FALSE]
+                    SW = if (is.null(SW)) NA_real_ else round(SW[days], 3),
+                    Td = if (is.null(Td)) NA_real_ else round(Td[days], 3),
+                    VPD = if (is.null(VPD)) NA_real_ else round(VPD[days], 4), row.names = NULL)
+  out[stats::complete.cases(out[, c("date", "T", "P", "SW")]), , drop = FALSE]
 }
 
 # Hourly amounts from a series that may be accumulated from 00 UTC: such a series rises within the
@@ -253,6 +272,7 @@ deaccumulate <- function(time, x) {
 #'
 #' @param T,P,SW Each a list with `pattern`, `scale` and `offset`, or a pattern alone (scale 1,
 #'   offset 0).
+#' @param Td Optional dewpoint temperature (degC after scale and offset), likewise.
 #' @param file_regex Template of the file names: `{pattern}` and `{year}` are replaced.
 #' @param elev Optional raster of the elevation (m) of the weather grid cells. Default: the ERA5
 #'   orography, when the archive is on the ERA5 grid.
@@ -262,12 +282,14 @@ deaccumulate <- function(time, x) {
 #'             P = list(pattern = "total_precipitation", scale = 0.01, offset = 0),
 #'             SW = list(pattern = "surface_solar_radiation_downwards", scale = 1 / 86400, offset = 0))
 #' @export
-era_var_map <- function(T, P, SW, file_regex = "^ERA5_daily_{pattern}_{year}.*\\.tif$", elev = NULL) {
+era_var_map <- function(T, P, SW, Td = NULL, file_regex = "^ERA5_daily_{pattern}_{year}.*\\.tif$", elev = NULL) {
   fix <- function(v) {
     if (is.character(v)) v <- list(pattern = v)
     utils::modifyList(list(scale = 1, offset = 0), v)
   }
-  list(vars = list(T = fix(T), P = fix(P), SW = fix(SW)), file_regex = file_regex, elev = elev)
+  vars <- list(T = fix(T), P = fix(P), SW = fix(SW))
+  if (!is.null(Td)) vars$Td <- fix(Td)
+  list(vars = vars, file_regex = file_regex, elev = elev)
 }
 
 # Weather of one area from a daily GeoTIFF archive
@@ -295,7 +317,7 @@ weather_from_rasters <- function(aoi, dir, vars, years, s) {
   grid <- c(land, terra::setValues(g, elevv)); names(grid) <- c("land", "elev")
   cl <- select_cells(aoi, grid, "rasters", s$min_land, s$n_nearest, s$buffer_km)
   daily <- NULL
-  for (v in c("T", "P", "SW")) {
+  for (v in names(vars$vars)) {
     fs <- files_of(v)
     fy <- as.integer(sub(".*?([0-9]{4}).*", "\\1", sub(vars$vars[[v]]$pattern, "", basename(fs), fixed = TRUE), perl = TRUE))
     fs <- fs[fy %in% yrs]
@@ -313,6 +335,8 @@ weather_from_rasters <- function(aoi, dir, vars, years, s) {
     daily <- if (is.null(daily)) x else merge(daily, x, by = c("cell_id", "date"))
   }
   daily <- daily[stats::complete.cases(daily), ]
+  if (is.null(daily$Td)) daily$Td <- NA_real_
+  daily$VPD <- vpd(daily$T, daily$Td)          # from daily means: a lower bound of the daily mean deficit
   structure(list(cells = cl, daily = daily[order(daily$cell_id, daily$date), ], source = "rasters"),
             class = "kinos_weather")
 }
@@ -324,3 +348,21 @@ layer_dates <- function(r) {
   if (anyNA(d)) stop("Dates of the layers of ", terra::sources(r)[1], " not found (layer times or names)")
   d
 }
+
+#' Saturation vapour pressure and vapour pressure deficit
+#'
+#' Saturation vapour pressure over water (Tetens / Magnus form), in kPa:
+#' `0.6108 * exp(17.27 * T / (T + 237.3))`. The vapour pressure deficit is `sat_vp(T) - sat_vp(Td)`:
+#' the actual vapour pressure is the saturation vapour pressure at the dewpoint. From daily means of `T`
+#' and `Td` it is too small (the curve is convex); the weather downloaded by kinos therefore also
+#' holds `VPD`, the daily mean of the hourly deficits.
+#'
+#' @param T Air temperature (degC).
+#' @param Td Dewpoint temperature (degC).
+#' @return kPa.
+#' @export
+sat_vp <- function(T) 0.6108 * exp(17.27 * T / (T + 237.3))
+
+#' @rdname sat_vp
+#' @export
+vpd <- function(T, Td) pmax(sat_vp(T) - sat_vp(pmin(Td, T)), 0)

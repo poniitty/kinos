@@ -21,7 +21,7 @@ stored in the landscape's settings. Fewer pixels are sampled if the landscape ha
 cells on the thinned lattice (\code{thin_step}).}
 }
 \value{
-The landscape, invisibly; \code{pixels.rds} and \code{season.csv} in its folder (read the pixels
+The landscape, invisibly; \code{pixels.rds} in its folder and \code{results/diagnostics/season.csv} (read the pixels
 with \code{\link[=read_pixels]{read_pixels()}}).
 }
 \description{
@@ -31,6 +31,8 @@ so that rare classes such as late snowbeds are well represented). Random pixels 
 lattice (every \code{thin_step}th row and column). The latest-melting tail (top 5 \% of snow-cover
 duration by default) is a separate stratum with a fixed number of pixels. Pixels of excluded land
 cover (and those within \code{esalc_buffer_px} pixels of it) and near glacier outlines are not sampled.
+With \code{pixels = list(treeline = list(mask = TRUE))}, neither are those below an elevational treeline
+(\code{\link[=find_treeline]{find_treeline()}}; only where a clear one is found).
 }
 \details{
 Static context per pixel: elevation, slope, northness, eastness, a late-spring clear-sky

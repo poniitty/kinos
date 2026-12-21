@@ -40,5 +40,6 @@ The number of boosting rounds is the minimum of the mean cross-validation curve 
 \strong{Hindcast.} Years without observations (before the images, or gaps) are predicted by the model
 trained on all years, with the climatology and snowpack parameters of all years. With the setting
 \code{fold_spread = TRUE} every fold model also predicts every year, and the spread of their annual
-metrics is kept as an uncertainty estimate (\code{annual_model_folds.csv}; K times the prediction time).
+metrics is kept as an uncertainty estimate (\code{results/diagnostics/annual_model_folds.csv.gz}; K times
+the prediction time).
 }

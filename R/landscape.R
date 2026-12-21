@@ -125,6 +125,19 @@ save_landscape <- function(ls) {
 # Path inside the landscape folder
 lpath <- function(ls, ...) file.path(ls$dir, ...)
 
+# results of a landscape: `results/` (created when written to)
+rpath <- function(ls, ...) {
+  p <- file.path(ls$dir, "results", ...)
+  dir.create(dirname(p[1]), recursive = TRUE, showWarnings = FALSE)
+  p
+}
+# a result to read: in `results/`, else where kinos kept it before (`old`, relative to the landscape)
+rfile <- function(ls, ..., old = NULL) {
+  p <- file.path(ls$dir, "results", ...)
+  o <- file.path(ls$dir, if (is.null(old)) file.path(...) else old)
+  ifelse(!file.exists(p) & file.exists(o), o, p)
+}
+
 # Record a finished step
 mark_done <- function(ls, step, ...) {
   ls$steps[[step]] <- c(list(time = Sys.time()), list(...))

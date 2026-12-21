@@ -36,9 +36,9 @@
 #' again, [reconstruct_snow()].
 #'
 #' @param ls A landscape after [fit_snow_model()].
-#' @return The landscape, invisibly; `model/sensor_effects.csv` (per sensor group: raw and shrunk
-#'   `level` and `edge` with standard errors, chained to OLI, and the scenes used) and
-#'   `model/sensor_scene_effects.csv` (the level and edge slope of every scene).
+#' @return The landscape, invisibly; `results/diagnostics/sensor_effects.csv` (per sensor group: raw
+#'   and shrunk `level` and `edge` with standard errors, chained to OLI, and the scenes used) and
+#'   `results/diagnostics/sensor_scene_effects.csv` (the level and edge slope of every scene).
 #' @export
 sensor_effects <- function(ls) {
   check_landscape(ls)
@@ -73,9 +73,8 @@ sensor_effects <- function(ls) {
       r <- E$ref[E$group == r]; guard <- guard + 1
     }
   }
-  dir.create(lpath(ls, "model"), showWarnings = FALSE)
-  utils::write.csv(E, lpath(ls, "model", "sensor_effects.csv"), row.names = FALSE)
-  utils::write.csv(S, lpath(ls, "model", "sensor_scene_effects.csv"), row.names = FALSE)
+  utils::write.csv(E, rpath(ls, "diagnostics", "sensor_effects.csv"), row.names = FALSE)
+  utils::write.csv(S, rpath(ls, "diagnostics", "sensor_scene_effects.csv"), row.names = FALSE)
   for (k in seq_len(nrow(E)))
     msg("  %s vs %s (%s; %d / %d scenes): level %+.2f (SE %s) -> %+.2f, edge %+.2f per 10 d (SE %s) -> %+.2f (logit, chained to OLI)",
         E$group[k], E$ref[k], E$years[k], E$n_scenes[k], E$n_ref[k], E$level_raw[k], format(round(E$level_se[k], 2)),
@@ -168,9 +167,9 @@ oof_probability <- function(ls, obs) {
 # Logit offset of every observation from its sensor (0 when the correction is off or not estimated)
 obs_offset <- function(ls, obs) {
   sm <- utils::modifyList(kinos_defaults()$model, ls$settings$model)
-  f <- lpath(ls, "model", "sensor_effects.csv")
+  f <- rfile(ls, "diagnostics", "sensor_effects.csv", old = file.path("model", "sensor_effects.csv"))
   if (!isTRUE(sm$sensor_correction) || !nrow(obs)) return(rep(0, nrow(obs)))
-  if (!file.exists(f)) stop("sensor_correction = TRUE, but no model/sensor_effects.csv: run sensor_effects() after a first fit_snow_model()")
+  if (!file.exists(f)) stop("sensor_correction = TRUE, but no results/diagnostics/sensor_effects.csv: run sensor_effects() after a first fit_snow_model()")
   E <- read_csv_any(f)
   sc <- readRDS(lpath(ls, "scenes.rds"))
   g <- sensor_group(sc$file[obs$scene], obs$hyear)

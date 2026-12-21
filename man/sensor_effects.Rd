@@ -10,9 +10,9 @@ sensor_effects(ls)
 \item{ls}{A landscape after \code{\link[=fit_snow_model]{fit_snow_model()}}.}
 }
 \value{
-The landscape, invisibly; \code{model/sensor_effects.csv} (per sensor group: raw and shrunk
-\code{level} and \code{edge} with standard errors, chained to OLI, and the scenes used) and
-\code{model/sensor_scene_effects.csv} (the level and edge slope of every scene).
+The landscape, invisibly; \code{results/diagnostics/sensor_effects.csv} (per sensor group: raw
+and shrunk \code{level} and \code{edge} with standard errors, chained to OLI, and the scenes used) and
+\code{results/diagnostics/sensor_scene_effects.csv} (the level and edge slope of every scene).
 }
 \description{
 Landsat TM and ETM+ see the landscape more blurred than OLI, and their snowman classifications can

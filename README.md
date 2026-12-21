@@ -101,23 +101,21 @@ ad <- annual_drivers(ls)                              # model-free cross-check: 
 
 | Output (in `<site>/kinos/`) | Contents | Read with |
 |---|---|---|
-| `geolocation.csv` | Per scene: correlation with its place, decision, registered shift | `read_geolocation()` |
-| `pixels.rds` | Sampled pixels, their context, cluster and design weight | `read_pixels()` |
-| `model/cv.csv` | Out-of-fold Brier score, baseline and skill score per year block | `read.csv()` |
-| `model/skill.csv` | Skill by season and by melt timing (early / intermediate / late pixels) | `read.csv()` |
-| `model/skill_melt_timing.csv` | Model melt-out error and year-to-year co-variation by melt timing | `read.csv()` |
-| `annual_model.csv.gz` | Model-only melt-out, onset and snow days, all years | `read_annual(ls, "model")` |
-| `annual_recon.csv.gz` | Image-anchored values, years with observations | `read_annual(ls, "recon")` |
-| (combined) | Reconstruction, extended back with the offset-adjusted model | `read_annual(ls)` |
-| `pixel_trends.csv` | Per pixel: mean, trend and SE per metric and series; persistence class, survival trend | `read.csv()` |
-| `maps/<metric>_annual.tif` | One layer per hydrological year | `terra::rast()` |
-| `maps/trends_<first>_<last>.tif` | Persistence class, survival share and trends, masked by class | `terra::rast()` |
-| `drivers/*.csv` | Sensitivity, trend attribution, annual drivers per pixel | `read.csv()` |
-| `daily/<series>_<year>.rds` | Daily snow probability per pixel (recon, model) | `read_daily_snow()` |
-| `analyses/*.csv` | Landscape snow cover, climate controls, thermal exposure, change and variability | `read.csv()` |
 | `summary/key_numbers.csv` | The main numbers, the same rows for every landscape | `collect_summaries()` |
 | `summary/pixels.csv.gz` | One row per pixel with all its results | `read.csv()` |
 | `summary/README.md` | What every output holds, with units | |
+| `results/landscape_sca_daily.csv.gz` | Daily snow-covered area of the whole period (share, km2) with SE | `read.csv()` |
+| `results/landscape_*.csv` | Landscape snow per year and month, trends | `read.csv()` |
+| `results/annual_recon.csv.gz`, `annual_model.csv.gz` | Melt-out, onset and snow days per pixel and year | `read_annual()` |
+| `results/pixel_trends.csv` | Per pixel: mean, trend and SE per metric and series; persistence class, survival trend | `read.csv()` |
+| `results/maps/` | Annual maps (`<metric>_annual.tif`), trend maps (`trends_<first>_<last>.tif`) | `terra::rast()` |
+| `results/climate_controls_*`, `exposure_*`, `change_*` | The analyses | `read.csv()` |
+| `results/treeline.csv`, `tundra.gpkg`, `tundra.tif` | Treeline and the tundra above it (with the treeline mask) | `sf::st_read()` |
+| `results/drivers/` | Sensitivity, trend attribution, annual drivers | `read.csv()` |
+| `results/diagnostics/` | Model skill (`model_cv.csv`, `model_skill.csv`, ...), tuning, removed scenes, sensor effects | `read.csv()` |
+| `weather/daily.csv.gz` | ERA5-Land daily T, P, SW, dewpoint (Td) and VPD (kPa, daily mean of hourly values) | `read_weather()` |
+| `geolocation.csv`, `pixels.rds` | Scene geolocation check; the sampled pixels | `read_geolocation()`, `read_pixels()` |
+| `features.rds`, `curves/`, `model/`, `daily/`, `obs.rds` | Working files: `clean_kinos(ls, "work")` removes them | |
 
 Hydrological years start on 1 September by default and are named by the year they end in. The start
 is detected from the snow climatology, or set in the settings. Melt-out and onset are days of the

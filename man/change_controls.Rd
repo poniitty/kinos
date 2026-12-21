@@ -14,7 +14,7 @@ change_controls(ls, series = c("combined", "recon", "model"), period = NULL)
 \item{period}{Optional \code{c(first, last)} hydrological years.}
 }
 \value{
-A list (\code{pixels}, \code{relations}, \code{rtm_check}), invisibly; CSV in \verb{analyses/}
+A list (\code{pixels}, \code{relations}, \code{rtm_check}), invisibly; CSV in \verb{results/}
 (\code{change_pixels.csv}, \code{change_relations.csv}).
 }
 \description{

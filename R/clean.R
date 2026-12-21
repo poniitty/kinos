@@ -4,21 +4,27 @@
 #' also ruska or other work on the same snowman folder), `clean_kinos()` removes the parts you name.
 #'
 #' What can be removed:
-#' * `"intermediate"`: kinos working files that every step can rebuild (`features.rds`, `curves/`).
-#' * `"models"`: the fitted daily models (`model/`). Needed for projections with other weather.
+#' * `"intermediate"`: working files that the steps rebuild (`features.rds`, `curves/`; tens of MB, the
+#'   largest part of a landscape).
+#' * `"daily"`: the daily snow probabilities (`daily/`, ~10 MB). Needed to run [landscape_snow()] and
+#'   [thermal_exposure()] again; [reconstruct_snow()] and [model_daily()] rebuild them.
+#' * `"models"`: the fitted daily models and their weather kit (`model/`, ~10 MB). Needed for
+#'   projections with other weather, [model_daily()], the driver analyses, [climate_controls()],
+#'   [thermal_exposure()] and [downscale_weather()].
 #' * `"observations"`: the observation tables (`obs.rds`, `scenes.rds`).
+#' * `"work"`: all of the above and the per-fold model spread (`results/diagnostics/annual_model_folds.csv.gz`):
+#'   what stays is the long-term record of the landscape (`results/`, `summary/`, `weather/`,
+#'   `pixels.rds`, `geolocation.csv`, `kinos.rds`), typically 15-25 MB, mostly the annual maps.
 #' * `"imagery"`: snowman's raw images (`imagery/*.tif`) whose classification exists. Needed by
 #'   [check_geolocation()], by `snowman::calc_predictors()`, by a reclassification and by ruska.
 #' * `"predictors"`: snowman's predictor rasters (`predictors/`). Needed for a reclassification.
-#' * `"daily"`: the stored daily snow probabilities (`daily/`, a few tens of MB). Needed by
-#'   [landscape_snow()] and [thermal_exposure()]; [reconstruct_snow()] and [model_daily()] rebuild them.
 #'
-#' The scene table, the classifications, `snow_variables.tif`, the geolocation check, the weather and
-#' all results (annual tables, trends, maps) are never removed.
+#' The scene table of snowman, the classifications, `snow_variables.tif`, the geolocation check, the
+#' weather, `results/` (other than the fold spread) and `summary/` are never removed.
 #'
 #' @param ls A landscape from [kinos_landscape()].
-#' @param what One or more of `"intermediate"`, `"models"`, `"observations"`, `"imagery"`,
-#'   `"predictors"`, `"daily"`.
+#' @param what One or more of `"intermediate"`, `"daily"`, `"models"`, `"observations"`, `"work"`,
+#'   `"imagery"`, `"predictors"`.
 #' @param dry_run If `TRUE` (default), only lists what would be removed and how much space it takes.
 #' @param force Remove the imagery even if [check_geolocation()] has not been run.
 #' @return A table of the files (or folders) and their sizes (MB), invisibly; with `dry_run = FALSE`
@@ -27,14 +33,19 @@
 #' \dontrun{
 #' clean_kinos(ls, c("intermediate", "imagery"))                  # what would go, and how much
 #' clean_kinos(ls, c("intermediate", "imagery"), dry_run = FALSE) # remove it
+#' clean_kinos(ls, "work", dry_run = FALSE)                       # keep only the long-term record
 #' }
 #' @export
 clean_kinos <- function(ls, what = "intermediate", dry_run = TRUE, force = FALSE) {
   check_landscape(ls)
-  opts <- c("intermediate", "models", "observations", "imagery", "predictors", "daily")
+  opts <- c("intermediate", "models", "observations", "imagery", "predictors", "daily", "work")
   bad <- setdiff(what, opts)
   if (length(bad)) stop("Unknown part(s): ", paste(bad, collapse = ", "), ". Choose from ", paste(opts, collapse = ", "))
   paths <- character(0)
+  if ("work" %in% what) {
+    what <- union(what, c("intermediate", "daily", "models", "observations"))
+    paths <- c(paths, lpath(ls, "results", "diagnostics", "annual_model_folds.csv.gz"))
+  }
   if ("intermediate" %in% what) paths <- c(paths, lpath(ls, c("features.rds", "curves")))
   if ("models" %in% what) paths <- c(paths, lpath(ls, "model"))
   if ("daily" %in% what) paths <- c(paths, lpath(ls, "daily"))

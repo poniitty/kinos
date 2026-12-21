@@ -7,7 +7,7 @@
 #   change_controls()    where the snow changed and varies most: terrain and mean snow as predictors
 #   downscale_weather()  daily temperature and radiation at 30 m (lapse rate, terrain), on demand
 #
-# All write to `analyses/` in the landscape folder; kinos_summary() gathers the key numbers.
+# All write to `results/` in the landscape folder; kinos_summary() gathers the key numbers into `summary/`.
 
 # design weights of the random pixels (study points get 0), summing to 1
 design_weights <- function(px) {
@@ -17,9 +17,7 @@ design_weights <- function(px) {
 }
 
 analysis_dir <- function(ls) {
-  d <- lpath(ls, "analyses")
-  dir.create(d, showWarnings = FALSE)
-  d
+  dirname(rpath(ls, "x"))
 }
 
 # 1-column trend of a series against its years (OLS, AR(1)-adjusted SE), per decade
@@ -102,25 +100,47 @@ pixel_predictors <- function(px) {
 #' @param ls A landscape after [reconstruct_snow()].
 #' @param periods Optional named list of `c(first, last)` hydrological years per series.
 #' @param smooth_days Running mean (days) for the threshold dates.
-#' @return A list (`daily`, `annual`, `monthly`, `trends`), invisibly; the same as CSV in `analyses/`
-#'   (`landscape_daily.csv.gz`, `landscape_annual.csv`, `landscape_monthly.csv`, `landscape_trends.csv`).
+#' **Daily snow-covered area of the whole period** (`landscape_sca_daily.csv.gz`): the reconstruction
+#' in the image years, the model before them shifted by the mean difference reconstruction - model of
+#' the same day of the year (overlap years, smoothed over 31 days), as a share (`sca`) and in km2
+#' (`sca_km2`) of the analysed area: the land outside the excluded land cover (forest, water, built-up,
+#' cropland and their buffers, by default), glaciers and, with the treeline mask, the forest belt. Its
+#' standard error (`se`) is the sampling error of the stratified pixel sample, and before the images
+#' also the model's error (SD of reconstruction - shifted model by day of the year over the overlap
+#' years). The uncertainty of the reconstruction itself is not included. `sca_model` and `sca_recon` are
+#' the two series as they are.
+#'
+#' @return A list (`sca`, `annual`, `monthly`, `trends`), invisibly; the same as CSV in `results/`
+#'   (`landscape_sca_daily.csv.gz`, `landscape_annual.csv`, `landscape_monthly.csv`, `landscape_trends.csv`).
 #' @export
 landscape_snow <- function(ls, periods = NULL, smooth_days = 7) {
   check_landscape(ls)
   if (!length(daily_years(ls, "recon"))) stop("No daily reconstruction stored: run reconstruct_snow() again")
   if (!length(daily_years(ls, "model"))) ls <- model_daily(ls)
   px <- read_pixels(ls); w <- design_weights(px); hs <- season_of(ls)$start
+  # stratified design: random pixels, stratum shares of the valid area and pixels per stratum
+  rnd <- which(px$type == "random" & is.finite(px$design_w))
+  g <- factor(px$stratum[rnd]); nh <- tabulate(g); Nh <- as.numeric(tapply(px$design_w[rnd], g, function(v) v[1])) * nh
+  Wh <- Nh / sum(Nh)
+  sampling_se <- function(P) {               # SE of the stratified mean, per day (columns of P)
+    X <- P[rnd, , drop = FALSE]
+    m <- rowsum(X, g) / nh; m2 <- rowsum(X^2, g) / nh
+    s2 <- pmax(m2 - m^2, 0) * nh / pmax(nh - 1, 1)
+    fpc <- 1 - nh / Nh
+    sqrt(colSums(Wh^2 * fpc * s2 / nh))
+  }
   daily <- list(); annual <- list(); monthly <- list()
   for (sr in c("recon", "model")) {
     for (y in daily_years(ls, sr)) {
       P <- read_daily(ls, sr, y)
       nd <- sum(!is.na(P[1, ]))
       scf <- as.vector(crossprod(w, P[, seq_len(nd), drop = FALSE]))
+      se <- sampling_se(P[, seq_len(nd), drop = FALSE])
       dt <- hy_dates(y, hs, nd)
       sm <- run_mean(scf, smooth_days)
       first_below <- function(x) { i <- which(seq_len(nd) >= 123 & sm < x); if (length(i)) i[1] else NA_integer_ }
       on <- which(seq_len(nd) <= 182 & sm >= 0.5)
-      daily[[paste(sr, y)]] <- data.frame(series = sr, hyear = y, hday = seq_len(nd), date = dt, cover = round(scf, 4))
+      daily[[paste(sr, y)]] <- data.frame(series = sr, hyear = y, hday = seq_len(nd), date = dt, cover = scf, se_sampling = se)
       annual[[paste(sr, y)]] <- data.frame(series = sr, hyear = y, snow_days = sum(scf), melt90 = first_below(0.9),
                                            melt50 = first_below(0.5), melt10 = first_below(0.1),
                                            onset50 = if (length(on)) on[1] else NA_integer_, min_cover = min(sm))
@@ -130,6 +150,7 @@ landscape_snow <- function(ls, periods = NULL, smooth_days = 7) {
     }
   }
   daily <- do.call(rbind, daily); annual <- do.call(rbind, annual); monthly <- do.call(rbind, monthly)
+  sca <- daily_sca(daily, ls$detected$info$n_valid * 900 / 1e6)
   # combined: reconstruction, and the model before it shifted by the mean difference of the overlap
   comb <- function(tab, keys, vars) {
     r <- tab[tab$series == "recon", ]; m <- tab[tab$series == "model", ]
@@ -174,14 +195,45 @@ landscape_snow <- function(ls, periods = NULL, smooth_days = 7) {
   }
   tr <- do.call(rbind, tr); rownames(tr) <- NULL
   d <- analysis_dir(ls)
-  write_csv_gz(daily, file.path(d, "landscape_daily.csv.gz"))
+  write_csv_gz(sca, file.path(d, "landscape_sca_daily.csv.gz"))
   utils::write.csv(annual, file.path(d, "landscape_annual.csv"), row.names = FALSE)
   utils::write.csv(monthly, file.path(d, "landscape_monthly.csv"), row.names = FALSE)
   utils::write.csv(tr, file.path(d, "landscape_trends.csv"), row.names = FALSE)
   k <- tr[tr$series == "combined" & tr$metric %in% c("snow_days", "melt50"), ]
   msg("%s: landscape snow (combined %d-%d): snow days %.0f, trend %+.1f d/decade; 50 %% snow-free on day %.0f, trend %+.1f d/decade",
       ls$site_name, k$first[1], k$last[1], k$mean[1], k$trend_per_decade[1], k$mean[2], k$trend_per_decade[2])
-  invisible(list(daily = daily, annual = annual, monthly = monthly, trends = tr))
+  invisible(list(sca = sca, annual = annual, monthly = monthly, trends = tr))
+}
+
+# The daily snow-covered area of the whole period: the reconstruction where there are images, the model
+# before them, shifted by the mean difference reconstruction - model of the same day of the hydrological
+# year (overlap years, 31-day running mean). SE: the sampling SE of the pixel design; before the images
+# also the model's error, the SD of reconstruction - shifted model over the overlap years by day
+# (31-day running mean).
+daily_sca <- function(daily, area_km2) {
+  r <- daily[daily$series == "recon", ]; m <- daily[daily$series == "model", ]
+  key <- function(x) paste(x$hyear, x$hday)
+  both <- merge(r[, c("hyear", "hday", "cover")], m[, c("hyear", "hday", "cover")], by = c("hyear", "hday"), suffixes = c("_r", "_m"))
+  dif <- both$cover_r - both$cover_m
+  off <- tapply(dif, both$hday, mean); off <- run_mean(as.numeric(off[as.character(1:366)]), 31)
+  off[is.na(off)] <- 0
+  err <- tapply(dif - off[both$hday], both$hday, stats::sd); err <- run_mean(as.numeric(err[as.character(1:366)]), 31)
+  err[is.na(err)] <- max(err, na.rm = TRUE)
+  first_recon <- min(r$hyear)
+  pre <- m[m$hyear < first_recon, ]
+  out <- rbind(
+    data.frame(date = pre$date, hyear = pre$hyear, hday = pre$hday, source = "model",
+               sca = pmin(pmax(pre$cover + off[pre$hday], 0), 1),
+               se = sqrt(pre$se_sampling^2 + err[pre$hday]^2)),
+    data.frame(date = r$date, hyear = r$hyear, hday = r$hday, source = "recon", sca = r$cover, se = r$se_sampling))
+  out$sca_model <- m$cover[match(key(out), key(m))]
+  out$sca_recon <- r$cover[match(key(out), key(r))]
+  out$sca_km2 <- out$sca * area_km2; out$se_km2 <- out$se * area_km2
+  out <- out[order(out$date), ]
+  num <- c("sca", "se", "sca_model", "sca_recon"); out[num] <- lapply(out[num], round, 4)
+  out$sca_km2 <- round(out$sca_km2, 3); out$se_km2 <- round(out$se_km2, 3)
+  rownames(out) <- NULL
+  out
 }
 
 # ---- 2. climate controls of melt-out ----------------------------------------------------------------------
@@ -246,7 +298,7 @@ lmg <- function(y, X) {
 #' @param period Optional `c(first, last)` hydrological years.
 #' @param melt_days Length of the melt window (days before the mean melt-out).
 #' @param min_years Fewest snow-free years a pixel needs (four predictors are estimated).
-#' @return A list (`pixels`, `relations`, `bins`, `summary`), invisibly; CSV in `analyses/`
+#' @return A list (`pixels`, `relations`, `bins`, `summary`), invisibly; CSV in `results/`
 #'   (`climate_controls_pixels.csv`, `climate_controls_relations.csv`, `climate_controls_bins.csv`).
 #' @export
 climate_controls <- function(ls, series = c("recon", "combined", "model"), period = NULL, melt_days = 60,
@@ -459,7 +511,7 @@ downscale_weather <- function(ls, dates, fun = NULL, vars = c("T", "SW"), filena
 #' @param series `"recon"` (image-anchored years) or `"model"` (all hindcast years; [model_daily()] is run
 #'   if needed).
 #' @param period Optional `c(first, last)` hydrological years.
-#' @return A list (`annual`, `pixels`, `bins`, `summary`), invisibly; CSV in `analyses/`
+#' @return A list (`annual`, `pixels`, `bins`, `summary`), invisibly; CSV in `results/`
 #'   (`exposure_annual.csv.gz`, `exposure_pixels.csv`, `exposure_bins.csv`, `exposure_summary.csv`).
 #' @export
 thermal_exposure <- function(ls, series = c("recon", "model"), period = NULL) {
@@ -574,7 +626,7 @@ thermal_exposure <- function(ls, series = c("recon", "model"), period = NULL) {
 #' @param ls A landscape after [reconstruct_snow()].
 #' @param series `"combined"`, `"recon"` or `"model"`.
 #' @param period Optional `c(first, last)` hydrological years.
-#' @return A list (`pixels`, `relations`, `rtm_check`), invisibly; CSV in `analyses/`
+#' @return A list (`pixels`, `relations`, `rtm_check`), invisibly; CSV in `results/`
 #'   (`change_pixels.csv`, `change_relations.csv`).
 #' @export
 change_controls <- function(ls, series = c("combined", "recon", "model"), period = NULL) {

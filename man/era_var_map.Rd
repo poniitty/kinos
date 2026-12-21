@@ -8,6 +8,7 @@ era_var_map(
   T,
   P,
   SW,
+  Td = NULL,
   file_regex = "^ERA5_daily_{pattern}_{year}.*\\\\.tif$",
   elev = NULL
 )
@@ -15,6 +16,8 @@ era_var_map(
 \arguments{
 \item{T, P, SW}{Each a list with \code{pattern}, \code{scale} and \code{offset}, or a pattern alone (scale 1,
 offset 0).}
+
+\item{Td}{Optional dewpoint temperature (degC after scale and offset), likewise.}
 
 \item{file_regex}{Template of the file names: \code{{pattern}} and \code{{year}} are replaced.}
 

@@ -9,8 +9,8 @@ clean_kinos(ls, what = "intermediate", dry_run = TRUE, force = FALSE)
 \arguments{
 \item{ls}{A landscape from \code{\link[=kinos_landscape]{kinos_landscape()}}.}
 
-\item{what}{One or more of \code{"intermediate"}, \code{"models"}, \code{"observations"}, \code{"imagery"},
-\code{"predictors"}, \code{"daily"}.}
+\item{what}{One or more of \code{"intermediate"}, \code{"daily"}, \code{"models"}, \code{"observations"}, \code{"work"},
+\code{"imagery"}, \code{"predictors"}.}
 
 \item{dry_run}{If \code{TRUE} (default), only lists what would be removed and how much space it takes.}
 
@@ -27,22 +27,29 @@ also ruska or other work on the same snowman folder), \code{clean_kinos()} remov
 \details{
 What can be removed:
 \itemize{
-\item \code{"intermediate"}: kinos working files that every step can rebuild (\code{features.rds}, \verb{curves/}).
-\item \code{"models"}: the fitted daily models (\verb{model/}). Needed for projections with other weather.
+\item \code{"intermediate"}: working files that the steps rebuild (\code{features.rds}, \verb{curves/}; tens of MB, the
+largest part of a landscape).
+\item \code{"daily"}: the daily snow probabilities (\verb{daily/}, ~10 MB). Needed to run \code{\link[=landscape_snow]{landscape_snow()}} and
+\code{\link[=thermal_exposure]{thermal_exposure()}} again; \code{\link[=reconstruct_snow]{reconstruct_snow()}} and \code{\link[=model_daily]{model_daily()}} rebuild them.
+\item \code{"models"}: the fitted daily models and their weather kit (\verb{model/}, ~10 MB). Needed for
+projections with other weather, \code{\link[=model_daily]{model_daily()}}, the driver analyses, \code{\link[=climate_controls]{climate_controls()}},
+\code{\link[=thermal_exposure]{thermal_exposure()}} and \code{\link[=downscale_weather]{downscale_weather()}}.
 \item \code{"observations"}: the observation tables (\code{obs.rds}, \code{scenes.rds}).
+\item \code{"work"}: all of the above and the per-fold model spread (\code{results/diagnostics/annual_model_folds.csv.gz}):
+what stays is the long-term record of the landscape (\verb{results/}, \verb{summary/}, \verb{weather/},
+\code{pixels.rds}, \code{geolocation.csv}, \code{kinos.rds}), typically 15-25 MB, mostly the annual maps.
 \item \code{"imagery"}: snowman's raw images (\verb{imagery/*.tif}) whose classification exists. Needed by
 \code{\link[=check_geolocation]{check_geolocation()}}, by \code{snowman::calc_predictors()}, by a reclassification and by ruska.
 \item \code{"predictors"}: snowman's predictor rasters (\verb{predictors/}). Needed for a reclassification.
-\item \code{"daily"}: the stored daily snow probabilities (\verb{daily/}, a few tens of MB). Needed by
-\code{\link[=landscape_snow]{landscape_snow()}} and \code{\link[=thermal_exposure]{thermal_exposure()}}; \code{\link[=reconstruct_snow]{reconstruct_snow()}} and \code{\link[=model_daily]{model_daily()}} rebuild them.
 }
 
-The scene table, the classifications, \code{snow_variables.tif}, the geolocation check, the weather and
-all results (annual tables, trends, maps) are never removed.
+The scene table of snowman, the classifications, \code{snow_variables.tif}, the geolocation check, the
+weather, \verb{results/} (other than the fold spread) and \verb{summary/} are never removed.
 }
 \examples{
 \dontrun{
 clean_kinos(ls, c("intermediate", "imagery"))                  # what would go, and how much
 clean_kinos(ls, c("intermediate", "imagery"), dry_run = FALSE) # remove it
+clean_kinos(ls, "work", dry_run = FALSE)                       # keep only the long-term record
 }
 }

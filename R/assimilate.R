@@ -70,7 +70,7 @@ reconstruct_snow <- function(ls) {
     crit <- stats::aggregate(brier ~ k, data = tun, FUN = mean)
     k_best <- crit$k[which.min(crit$brier)]
     tun$pixel_sd <- configs$pixel_sd[tun$k]; tun$ell_scale <- configs$ell_scale[tun$k]
-    utils::write.csv(tun, lpath(ls, "assim_tuning.csv"), row.names = FALSE)
+    utils::write.csv(tun, rpath(ls, "diagnostics", "assim_tuning.csv"), row.names = FALSE)
   }
   acb <- ac_for(k_best)
   msg("Pixel SD %.2f, time-scale multiplier %.2f", acb$sd[["pixel"]], acb$ell_scale)
@@ -157,9 +157,10 @@ reconstruct_snow <- function(ls) {
       if (!is.null(removed) && nrow(removed)) {
         scenes <- readRDS(lpath(ls, "scenes.rds"))
         removed <- merge(removed, scenes[, c("scene", "file", "date")], by = "scene", all.x = TRUE)
-        prev <- if (file.exists(lpath(ls, "scenes_removed.csv"))) read_csv_any(lpath(ls, "scenes_removed.csv")) else NULL
+        fr <- rfile(ls, "diagnostics", "scenes_removed.csv", old = "scenes_removed.csv")
+        prev <- if (file.exists(fr)) read_csv_any(fr) else NULL
         utils::write.csv(rbind(prev[, intersect(names(prev), names(removed)), drop = FALSE], removed),
-                         lpath(ls, "scenes_removed.csv"), row.names = FALSE)
+                         rpath(ls, "diagnostics", "scenes_removed.csv"), row.names = FALSE)
         for (y in unique(removed$hyear)) res[[as.character(y)]] <- final_year(y, drop = removed$scene[removed$hyear == y])
       }
     }
@@ -169,9 +170,9 @@ reconstruct_snow <- function(ls) {
   annual <- do.call(rbind, res)
   keep <- c("pix", "hyear", "sdd", "onset", "scd", "sdd_model", "scd_model")
   if (isTRUE(acb$n_samples > 0)) keep <- c(keep, "sdd_sd", "onset_sd", "scd_sd")
-  write_csv_gz(annual[, keep], lpath(ls, "annual_recon.csv.gz"))
+  write_csv_gz(annual[, keep], rpath(ls, "annual_recon.csv.gz"))
   mt <- melt_timing_skill(annual, read_pixels(ls))
-  utils::write.csv(mt, lpath(ls, "model", "skill_melt_timing.csv"), row.names = FALSE)
+  utils::write.csv(mt, rpath(ls, "diagnostics", "skill_melt_timing.csv"), row.names = FALSE)
   msg("Model melt-out against the reconstruction (out-of-fold), by melt timing: %s",
       paste(sprintf("%s MAE %.1f d, r %.2f", mt$melt_timing, mt$mae_sdd, mt$r_anomaly), collapse = "; "))
   invisible(mark_done(ls, "reconstruction", pixel_sd = acb$sd[["pixel"]], ell_scale = acb$ell_scale,
