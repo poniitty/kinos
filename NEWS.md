@@ -1,5 +1,10 @@
 # kinos (development version)
 
+## Fix: thermal exposure summary
+
+* `thermal_exposure()` listed `gdd_free_interaction` twice in its summary (and in the key numbers, as
+  `gdd_free_interaction.1`) and left out `sw_free_interaction`; both interaction parts are now there once.
+
 ## check_geolocation() keeps a finished check
 
 * `check_geolocation()` now skips the check when the landscape already has one (`geolocation.csv`) and

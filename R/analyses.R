@@ -582,7 +582,8 @@ thermal_exposure <- function(ls, series = c("recon", "model"), period = NULL) {
   pix$mean_scd <- 365 - pix$mean_free_days
   q <- function(x) cut(x, unique(stats::quantile(x, seq(0, 1, 0.2), na.rm = TRUE)), include.lowest = TRUE, labels = FALSE)
   cols <- c("mean_free_days", "mean_gdd_free", "trend_free_days", "trend_gdd_all", "trend_gdd_free", "gdd_free_climate",
-            "gdd_free_snow", "gdd_free_interaction", "mean_sw_free", "trend_sw_free", "sw_free_climate", "sw_free_snow")
+            "gdd_free_snow", "gdd_free_interaction", "mean_sw_free", "trend_sw_free", "sw_free_climate", "sw_free_snow",
+            "sw_free_interaction")
   bins <- do.call(rbind, lapply(c("mean_scd", "elevation"), function(by) {
     g <- q(pix[[by]])
     do.call(rbind, lapply(sort(unique(g)), function(k) {
@@ -592,7 +593,7 @@ thermal_exposure <- function(ls, series = c("recon", "model"), period = NULL) {
     }))
   }))
   summ <- cbind(data.frame(series = series, first = min(yrs), last = max(yrs), n_years = nY),
-                as.data.frame(t(vapply(c(cols, "gdd_free_interaction"), function(v) stats::weighted.mean(pix[[v]], w, na.rm = TRUE), 0))))
+                as.data.frame(t(vapply(cols, function(v) stats::weighted.mean(pix[[v]], w, na.rm = TRUE), 0))))
   # does the snow part grow with earlier melt? slope across pixels of the snow part on the trend of snow-free days
   summ$snow_part_per_free_day <- stats::coef(stats::lm(gdd_free_snow ~ trend_free_days, data = pix, weights = weight))[[2]]
   d <- analysis_dir(ls)
