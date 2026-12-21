@@ -30,6 +30,11 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE) {
   if (todo("trends")) ls <- snow_trends(ls)
   if (maps && todo("maps")) ls <- map_snow(ls)
   if (analyses && todo("summary")) {
+    if (!length(daily_years(ls, "recon"))) {      # landscapes reconstructed before the daily data were stored
+      msg("%s: no stored daily reconstruction: reconstruct_snow() again", ls$site_name)
+      ls <- reconstruct_snow(ls)
+      ls <- snow_trends(ls)
+    }
     if (todo("model_daily")) ls <- model_daily(ls)
     landscape_snow(ls)
     climate_controls(ls)
