@@ -70,7 +70,9 @@ test_that("the whole pipeline runs on a synthetic landscape and recovers the mel
   fs <- suppressMessages(map_summary(ls, periods = list(c(1986, NA), c(1995, NA)), normal = c(1990, 2005), years = c(1999, 2001),
                                      iav_period = c(1995, NA), controls_period = c(1986, NA)))
   sm <- terra::rast(fs)
-  expect_true(all(c("absent_share", "scd_sen_1986_2007", "sdd_sen_1995_2007") %in% names(sm)))
+  expect_true(all(c("absent_share", "trend_mask", "scd_sen_1986_2007", "sdd_sen_1995_2007") %in% names(sm)))
+  expect_true(all(terra::values(sm$trend_mask, mat = FALSE) %in% c(0:3, NA)))
+  expect_true(all(pt$trend_flag_combined %in% 0:3))
   expect_true(all(c("analysed", "scd_mean_1990s", "sdd_mean_1990_2005", "scd_mean_selected", "scd_trend_1986_2007",
                     "sdd_trend_1995_2007", "sdd_iav_1995_2007", "ctrl_temp_vs_precip", "persistence") %in% names(sm)))
   lay <- read.csv(file.path(ls$dir, "results", "maps", "snow_summary_layers.csv"))

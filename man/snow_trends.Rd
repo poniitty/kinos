@@ -49,6 +49,8 @@ undefined in those years, and their trends would rest on the snowy years alone (
 meaning from those of other pixels and landscapes). They are left out (\verb{_usable} FALSE) where the
 share of such years (\verb{absent_<series>_share}) exceeds the setting \code{trends$max_absent} (default 0).
 The snow-day trend stays: a year without snow counts as few or no snow days, not as missing.
+\verb{trend_flag_<series>} sums it up per pixel: 0 comparable timing trends, 1 no lasting snow in some
+years, 2 occasional summer survival (censored melt-out trend), 3 frequent or perennial snow.
 Where the snow comes and goes over the winter, melt-out and onset are defined but weak measures;
 see \code{\link[=snow_continuity]{snow_continuity()}}. The survival trend is a logistic regression of the yearly survival (0/1) on the
 year, given as the change of the survival probability in percentage points per decade (average

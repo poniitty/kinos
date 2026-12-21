@@ -15,7 +15,8 @@
 #'   snowfalls that melted away);
 #' * a year in which no lasting snow season forms counts as `no_season`.
 #'
-#' Per pixel the means over the years, and a class:
+#' Per pixel the means over the years, a `thaw_flag` (1 where the season has on average `max_thaws` or
+#' more thaws) and a class:
 #' * `continuous`: `cont` at least `continuous` (0.9), fewer than `max_thaws` (1) thaws per season and
 #'   at most `outside` (0.2) of the snow days outside the season;
 #' * `intermittent`: `cont` at least `intermittent` (0.7), and otherwise not continuous;
@@ -63,6 +64,7 @@ snow_continuity <- function(ls, series = c("recon", "model"), period = NULL, map
                     cont = mn("cont"), thaws = mn("thaws"), thaw_days = mn("thaw_days"), out_share = mn("out_share"),
                     no_season = mn("no_season"))
   pix$class <- continuity_class(pix$cont, pix$thaws, pix$out_share, pix$no_season, cs)
+  pix$thaw_flag <- as.integer(pix$thaws >= cs$max_thaws)
   # landscape
   wm <- function(x, ww = w) { ok <- is.finite(x) & ww > 0; if (any(ok)) sum(x[ok] * ww[ok]) / sum(ww[ok]) else NA_real_ }
   la <- do.call(rbind, lapply(yrs, function(y) {

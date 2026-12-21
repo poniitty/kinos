@@ -16,9 +16,13 @@
   (`<metric>_sen_<first>_<last>`; `sen = FALSE` leaves them out), and the key numbers.
 * Years without a lasting snow season: melt-out and onset trends are left out where a snow season did
   not form in every year (setting `trends$max_absent`, default 0), in the pixel trends, the trend maps
-  and the summary map (all melt-out and onset layers there); snow-day trends stay (a snowless year is
-  no snow days, not missing). New: `absent_<series>_share` in `pixel_trends.csv`, `absent_share` in the
-  trend and summary maps, key numbers `timing_trend_share` and `no_snow_some_years_share`.
+  and the summary map; means, changes and variability stay; snow-day trends stay (a snowless year is
+  no snow days, not missing). New: `absent_<series>_share` and `trend_flag_<series>` (0 comparable, 1
+  no snow in some years, 2 occasional summer survival, 3 frequent or perennial snow) in
+  `pixel_trends.csv`; `absent_share` and `trend_mask` (same codes) in the trend and summary maps; key
+  numbers `timing_trend_share` and `no_snow_some_years_share`.
+* Continuity flags per cell and pixel: `thaw_flag` (1 where the season has on average 1 or more thaws)
+  and `continuity_class` in the summary map; `cont_class`, `cont_thaw_flag` in `summary/pixels.csv.gz`.
 * `find_treeline()` accepts only a climatically controlled treeline: besides a sharp transition
   (`max_width_m` now 250 m), forest must lie near the line along most of its length (forest nearby in
   at least 80 % of the belt below the line) and reach up to it, and elevation and aspect must explain

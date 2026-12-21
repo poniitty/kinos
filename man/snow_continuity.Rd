@@ -39,7 +39,8 @@ snowfalls that melted away);
 \item a year in which no lasting snow season forms counts as \code{no_season}.
 }
 
-Per pixel the means over the years, and a class:
+Per pixel the means over the years, a \code{thaw_flag} (1 where the season has on average \code{max_thaws} or
+more thaws) and a class:
 \itemize{
 \item \code{continuous}: \code{cont} at least \code{continuous} (0.9), fewer than \code{max_thaws} (1) thaws per season and
 at most \code{outside} (0.2) of the snow days outside the season;

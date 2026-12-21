@@ -61,9 +61,15 @@ given, over the hydrological \code{years} of your choice (\verb{<metric>_mean_se
 \item \code{persistence}, \code{survive_share}: snow persistence class (1 seasonal, 2 occasional, 3 frequent,
 4 perennial) and the share of years with snow surviving the summer, over the longest trend period.
 \item \code{absent_share}: the share of years without a lasting snow season, over the longest trend period.
-Where it exceeds the setting \code{trends$max_absent} (default 0), all melt-out and onset layers
-(means, changes, trends, variability) are left out: they would rest on the snowy years alone. The
-snow-day layers are kept everywhere (a snowless year counts as no snow days).
+\item \code{trend_mask}: where melt-out and onset trends are comparable, over the longest trend period: 0
+comparable (a snow season and a melt-out every year), 1 no lasting snow season in some years (more
+than \code{trends$max_absent}), 2 snow survived the summer in up to 20 \% of the years (censored melt-out
+trend), 3 snow survived more often. Each melt-out and onset trend layer is left out where its own period has
+code 1
+or 3 (they would rest on the snowy, or melting, years alone); means, changes and variability are
+kept everywhere (in cells of code 1 the annual maps give a melt-out and onset also in the years
+without a lasting season, so read those with care). Snow-day layers, trends included, are kept
+everywhere: a snowless year counts as no snow days. Use \code{trend_mask > 0} to leave such cells out.
 \item \verb{<metric>_trend_<first>_<last>}: trends per cell for each period in \code{periods} (default 1951, 1984
 and 2000 to the last mapped year) and \code{period}, given only where the persistence class allows it
 (see \code{\link[=map_trends]{map_trends()}}), least squares, and with \code{sen} the Theil-Sen slopes
@@ -83,7 +89,7 @@ temperature more than snowfall. Only cells where the snow melted in every year o
 These layers need the fitted model (\verb{model/}); after \code{clean_kinos(ls, "models")} they are left out.
 \item \code{continuity}, \code{continuity_thaws}, \code{continuity_outside}, \code{continuity_class}: how continuous the snow
 cover is in the snow season, from \code{\link[=snow_continuity]{snow_continuity()}} (image years), when it has been run with
-\code{map = TRUE}. Where the class is 2 (intermittent) or 3 (ephemeral), the snow comes and goes over
+\code{map = TRUE}; \code{thaw_flag} 1 where the season has on average \code{max_thaws} (1) or more thaws. Where the class is 2 (intermittent) or 3 (ephemeral), the snow comes and goes over
 the winter and the melt-out and onset layers are weak measures: use the snow-day layers.
 }
 }

@@ -158,6 +158,11 @@ they mean the same as elsewhere:
 - a lasting snow season forms every year (else melt-out and onset are undefined in some years and
   their trends would rest on the snowy years: left out, `trends$max_absent`).
 
+Only the trends are left out; means, changes and variability are kept. The layer `trend_mask` of the
+summary map (and `trend_flag_<series>` per pixel) says which case a cell is: 0 comparable, 1 no snow
+in some years, 2 snow survived the summer in up to 20 % of the years, 3 more often. `continuity_class`
+and `thaw_flag` flag the cells where the snow comes and goes.
+
 Snow-day trends are kept in both cases. Where the snow comes and goes over the winter
 (`snow_continuity()` class intermittent or ephemeral), melt-out and onset are defined but weak:
 compare snow days between such landscapes.

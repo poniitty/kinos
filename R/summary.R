@@ -194,6 +194,7 @@ kinos_summary <- function(ls) {
   tab <- join(tab, a("exposure_pixels_model.csv"), "exp_model_")
   tab <- join(tab, a("change_pixels.csv"), "chg_", drop = c("weight", "cluster", "elevation", "slope", "northness", "eastness",
                                                            "tpi_150m", "tpi_1km", "radiation_index"))
+  tab <- join(tab, a("continuity_pixels_recon.csv"), "cont_", drop = c("x", "y", "elev", "design_w"))
   num <- vapply(tab, is.numeric, logical(1)); tab[num] <- lapply(tab[num], function(v) signif(v, 5))
   write_csv_gz(tab[order(tab$pix), ], file.path(d, "pixels.csv.gz"))
   la <- a("landscape_annual.csv")
@@ -216,7 +217,7 @@ write_readme <- function(ls, d, kn) {
     "## summary/ (start here)", "",
     "| File | Content |", "|---|---|",
     "| `key_numbers.csv` | the main numbers, one per row (section, metric, value, unit, series, first and last year, description); the same rows for every landscape: stack them with `collect_summaries()` |",
-    "| `pixels.csv.gz` | one row per sampled 30 m pixel: position (`x`, `y`, CRS of the landscape), terrain, mean snow, trends and the analyses (`cc_` climate controls, `exp_recon_`/`exp_model_` thermal exposure, `chg_` change and variability); `design_w` weights the random pixels to the analysed area |",
+    "| `pixels.csv.gz` | one row per sampled 30 m pixel: position (`x`, `y`, CRS of the landscape), terrain, mean snow, trends and the analyses (`cc_` climate controls, `exp_recon_`/`exp_model_` thermal exposure, `chg_` change and variability, `cont_` snow continuity: `cont_class`, `cont_thaw_flag`; `trend_flag_<series>` says where melt-out and onset trends are comparable); `design_w` weights the random pixels to the analysed area |",
     "| `landscape_annual.csv` | snow cover of the whole landscape per year |",
     "| `README.md` | this file |", "",
     "## results/", "",

@@ -26,6 +26,8 @@
 #' meaning from those of other pixels and landscapes). They are left out (`_usable` FALSE) where the
 #' share of such years (`absent_<series>_share`) exceeds the setting `trends$max_absent` (default 0).
 #' The snow-day trend stays: a year without snow counts as few or no snow days, not as missing.
+#' `trend_flag_<series>` sums it up per pixel: 0 comparable timing trends, 1 no lasting snow in some
+#' years, 2 occasional summer survival (censored melt-out trend), 3 frequent or perennial snow.
 #' Where the snow comes and goes over the winter, melt-out and onset are defined but weak measures;
 #' see [snow_continuity()]. The survival trend is a logistic regression of the yearly survival (0/1) on the
 #' year, given as the change of the survival probability in percentage points per decade (average
@@ -82,6 +84,7 @@ snow_trends <- function(ls, periods = NULL) {
     C <- mat("scd")
     absent <- colSums(is.na(S) & !is.na(C)) / pmax(colSums(!is.na(C)), 1)
     out[[paste0("absent_", pn, "_share")]] <- absent
+    out[[paste0("trend_flag_", pn)]] <- trend_flag(cls, absent, ls$settings$trends$max_absent %||% 0)
     regular <- absent <= (ls$settings$trends$max_absent %||% 0)
     usable$sdd <- usable$sdd & regular; usable$onset <- usable$onset & regular
     for (v in c("sdd", "onset", "scd")) {
