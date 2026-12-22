@@ -107,7 +107,15 @@ fake_site <- function(base = tempfile("kinos_site_"), site = "synth", years = 19
   dir.create(file.path(ls$dir, "weather"))
   utils::write.csv(data.frame(cell_id = "c1", lon = 20.6, lat = 69.1, elev = 700, land = 1, weight = 1, dist_km = 1),
                    file.path(ls$dir, "weather", "cells.csv"), row.names = FALSE)
-  write_csv_gz(data.frame(cell_id = "c1", date = dates, T = Tw, P = Pw, SW = SW), file.path(ls$dir, "weather", "daily.csv.gz"))
+  # 10 m wind (deterministic, no random numbers: the rest of the site stays as it was): drift from the
+  # west before 1995, from the south-west after
+  nd <- length(dates); k <- seq_len(nd)
+  wfrom <- ifelse(as.integer(format(dates, "%Y")) < 1995, 270, 225) + 30 * sin(k * 1.7)
+  wsp <- pmax(0.5, 7 + 3 * sin(k * 2.3))
+  U <- -wsp * sin(wfrom * pi / 180); V <- -wsp * cos(wfrom * pi / 180)
+  q <- pmax(wsp - 5, 0)^3 / wsp
+  write_csv_gz(data.frame(cell_id = "c1", date = dates, T = Tw, P = Pw, SW = SW, U = U, V = V, WS = wsp,
+                          DU = U * q, DV = V * q), file.path(ls$dir, "weather", "daily.csv.gz"))
   ls <- mark_done(ls, "weather", source = "test", from = min(dates), to = max(dates))
   if (bad_scene) {
     g <- data.frame(file = files, date = sd, sensor = "LT05", tier = "T1", r0 = 0.8, ok = TRUE, reason = "",

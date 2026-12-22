@@ -95,11 +95,12 @@ weather_for_areas <- function(areas, source, years, s, dir, vars, max_active, po
   to <- if (is.null(years)) latest else min(latest, as.Date(sprintf("%d-12-31", years[2])))
   if (from > to) stop("No ", src$label, " data for the years asked (", source, " starts ", src$start, ")")
   all_cells <- unique(do.call(rbind, cells)[, c("cell_id", "lon", "lat")])
-  fetch_cells(all_cells, source, from, to, max_active, poll, dewpoint = !isFALSE(s$dewpoint))
+  fetch_cells(all_cells, source, from, to, max_active, poll, dewpoint = !isFALSE(s$dewpoint),
+              wind = !isFALSE(s$wind))
   lapply(cells, function(cl) {
     daily <- do.call(rbind, lapply(cl$cell_id, function(id) {
       d <- read_cell_cache(source, id)
-      d <- d[d$date >= from & d$date <= to, setdiff(names(d), "dew"), drop = FALSE]
+      d <- d[d$date >= from & d$date <= to, setdiff(names(d), c("dew", "wnd")), drop = FALSE]
       cbind(cell_id = rep(id, nrow(d)), d)
     }))
     structure(list(cells = cl, daily = daily, source = source), class = "kinos_weather")
@@ -111,15 +112,38 @@ cache_file <- function(source, id) file.path(kinos_cache(), source, paste0(id, "
 read_cell_cache <- function(source, id) {
   f <- cache_file(source, id)
   if (!file.exists(f)) return(data.frame(date = as.Date(character(0)), T = numeric(0), P = numeric(0), SW = numeric(0),
-                                         Td = numeric(0), VPD = numeric(0), dew = integer(0)))
+                                         Td = numeric(0), VPD = numeric(0), U = numeric(0), V = numeric(0),
+                                         WS = numeric(0), DU = numeric(0), DV = numeric(0),
+                                         dew = integer(0), wnd = integer(0)))
   d <- read_csv_any(f); d$date <- as.Date(d$date)
-  for (v in c("Td", "VPD")) if (is.null(d[[v]])) d[[v]] <- rep(NA_real_, nrow(d))
+  for (v in c("Td", "VPD", wind_cols())) if (is.null(d[[v]])) d[[v]] <- rep(NA_real_, nrow(d))
   if (is.null(d$dew)) d$dew <- rep(0L, nrow(d))      # 1: downloaded with the dewpoint asked for
+  if (is.null(d$wnd)) d$wnd <- rep(0L, nrow(d))      # 1: with the 10 m wind
   d
 }
 
-# Download the days from..to that are missing from the cache of each cell
-fetch_cells <- function(cells, source, from, to, max_active = 8, poll = 30, dewpoint = TRUE) {
+# daily wind columns of the cache: mean u and v (m/s, towards east / north), mean hourly speed WS and
+# the drift-potential vector DU, DV (mean over the hours of the unit wind vector x max(0, speed - 5)^3,
+# m3/s3: snow transport grows about with the cube of the wind speed above a threshold near 5 m/s)
+wind_cols <- function() c("U", "V", "WS", "DU", "DV")
+wind_threshold <- 5
+
+# runs of consecutive dates as list(c(first, last), ...)
+date_runs <- function(d) {
+  if (!length(d)) return(list())
+  d <- sort(unique(d)); br <- c(0, which(diff(as.numeric(d)) > 1), length(d))
+  lapply(seq_len(length(br) - 1), function(i) c(d[br[i] + 1], d[br[i + 1]]))
+}
+
+# Download the days from..to that are missing from the cache of each cell; with `wind`, days cached
+# without the 10 m wind get it in a separate request of the two wind components only
+fetch_cells <- function(cells, source, from, to, max_active = 8, poll = 30, dewpoint = TRUE, wind = TRUE) {
+  res1 <- fetch_cells_main(cells, source, from, to, max_active, poll, dewpoint, wind)
+  if (wind) fetch_cells_wind(cells, source, from, to, max_active, poll)
+  invisible(res1)
+}
+
+fetch_cells_main <- function(cells, source, from, to, max_active, poll, dewpoint, wind) {
   src <- weather_sources()[[source]]
   parts <- list()
   for (k in seq_len(nrow(cells))) {
@@ -146,7 +170,8 @@ fetch_cells <- function(cells, source, from, to, max_active = 8, poll = 30, dewp
   tasks <- do.call(rbind, parts)
   tasks$inputs <- lapply(seq_len(nrow(tasks)), function(i) list(
     variable = I(c("2m_temperature", "total_precipitation", "surface_solar_radiation_downwards",
-                   if (dewpoint) "2m_dewpoint_temperature")),
+                   if (dewpoint) "2m_dewpoint_temperature",
+                   if (wind) c("10m_u_component_of_wind", "10m_v_component_of_wind"))),
     location = list(longitude = cells$lon[tasks$cell[i]], latitude = cells$lat[tasks$cell[i]]),
     date = I(paste0(format(tasks$a[i]), "/", format(tasks$b[i]))),
     data_format = "csv"))
@@ -161,10 +186,53 @@ fetch_cells <- function(cells, source, from, to, max_active = 8, poll = 30, dewp
     new <- hourly_to_daily(read_cds_series(res$dest[i]), cells$lon[k])
     new <- new[new$date >= res$from[i] & new$date <= res$to[i], , drop = FALSE]
     new$dew <- rep(as.integer(dewpoint), nrow(new))
+    new$wnd <- rep(as.integer(wind && all(c("U", "V") %in% names(new)) && any(is.finite(new$U))), nrow(new))
     old <- read_cell_cache(source, id)
     old <- old[!old$date %in% new$date, , drop = FALSE]
     for (v in setdiff(names(new), names(old))) old[[v]] <- rep(NA_real_, nrow(old))
     d <- rbind(old[, names(new), drop = FALSE], new)
+    write_csv_gz(d[order(d$date), ], cache_file(source, id))
+    unlink(res$dest[i])
+  }
+  invisible(res)
+}
+
+fetch_cells_wind <- function(cells, source, from, to, max_active, poll) {
+  src <- weather_sources()[[source]]
+  parts <- list()
+  for (k in seq_len(nrow(cells))) {
+    cc <- read_cell_cache(source, cells$cell_id[k])
+    need <- cc$date[cc$date >= from & cc$date <= to & !cc$wnd %in% 1]
+    for (gp in date_runs(need)) {
+      a <- max(src$start, gp[1] - 1); b <- gp[2] + 1
+      parts[[length(parts) + 1]] <- data.frame(
+        cell = k, from = gp[1], to = gp[2],
+        dest = file.path(kinos_cache(), "downloads", source,
+                         sprintf("%s_wind_%s_%s.csv", cells$cell_id[k], format(a, "%Y%m%d"), format(b, "%Y%m%d"))),
+        dataset = src$dataset, a = a, b = b)
+    }
+  }
+  if (!length(parts)) return(invisible(NULL))
+  tasks <- do.call(rbind, parts)
+  tasks$inputs <- lapply(seq_len(nrow(tasks)), function(i) list(
+    variable = I(c("10m_u_component_of_wind", "10m_v_component_of_wind")),
+    location = list(longitude = cells$lon[tasks$cell[i]], latitude = cells$lat[tasks$cell[i]]),
+    date = I(paste0(format(tasks$a[i]), "/", format(tasks$b[i]))),
+    data_format = "csv"))
+  msg("Downloading %s 10 m wind for %d cell(s) (%d request(s))", src$label, length(unique(tasks$cell)), nrow(tasks))
+  res <- cds_run(tasks, file.path(kinos_cache(), "downloads", source, "jobs_wind.rds"), max_active, poll)
+  bad <- res$status != "done"
+  if (any(bad)) warning(sum(bad), " ", src$label, " wind request(s) failed: ",
+                        paste(unique(res$msg[bad]), collapse = "; "), ". Run again to retry them.", call. = FALSE)
+  for (i in which(!bad)) {
+    k <- res$cell[i]; id <- cells$cell_id[k]
+    new <- hourly_wind_daily(read_cds_series(res$dest[i]), cells$lon[k])
+    new <- new[new$date >= res$from[i] & new$date <= res$to[i], , drop = FALSE]
+    if (!nrow(new)) { warning("no 10 m wind in ", basename(res$dest[i]), call. = FALSE); next }
+    d <- read_cell_cache(source, id)
+    j <- match(new$date, d$date); ok <- !is.na(j)
+    for (v in wind_cols()) d[[v]][j[ok]] <- new[[v]][ok]
+    d$wnd[j[ok]] <- 1L
     write_csv_gz(d[order(d$date), ], cache_file(source, id))
     unlink(res$dest[i])
   }
@@ -188,7 +256,8 @@ read_cds_series <- function(f) {
   if (is.na(tcol)) stop("No time column in ", basename(f), " (columns: ", paste(names(d), collapse = ", "), ")")
   out <- data.frame(time = as.POSIXct(d[[tcol]], tz = "UTC", tryFormats = c("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d")))
   alias <- list(t2m = c("t2m", "2m_temperature"), tp = c("tp", "total_precipitation"),
-                ssrd = c("ssrd", "surface_solar_radiation_downwards"), d2m = c("d2m", "2m_dewpoint_temperature"))
+                ssrd = c("ssrd", "surface_solar_radiation_downwards"), d2m = c("d2m", "2m_dewpoint_temperature"),
+                u10 = c("u10", "10m_u_component_of_wind"), v10 = c("v10", "10m_v_component_of_wind"))
   for (v in names(alias)) {
     col <- intersect(alias[[v]], names(d))[1]
     if (!is.na(col)) out[[v]] <- as.numeric(d[[col]])
@@ -245,7 +314,29 @@ hourly_to_daily <- function(h, lon) {
                     SW = if (is.null(SW)) NA_real_ else round(SW[days], 3),
                     Td = if (is.null(Td)) NA_real_ else round(Td[days], 3),
                     VPD = if (is.null(VPD)) NA_real_ else round(VPD[days], 4), row.names = NULL)
+  if (all(c("u10", "v10") %in% names(h))) {
+    wd <- hourly_wind_daily(h, lon)
+    out <- cbind(out, wd[match(out$date, wd$date), wind_cols()])
+  } else for (v in wind_cols()) out[[v]] <- NA_real_
   out[stats::complete.cases(out[, c("date", "T", "P", "SW")]), , drop = FALSE]
+}
+
+# Hourly 10 m wind (u10, v10, m/s) to daily wind in local solar time: mean components, mean speed and
+# the drift-potential vector (see wind_cols()); complete days only
+hourly_wind_daily <- function(h, lon) {
+  if (!all(c("u10", "v10") %in% names(h)))
+    return(data.frame(date = as.Date(character(0)), U = numeric(0), V = numeric(0), WS = numeric(0),
+                      DU = numeric(0), DV = numeric(0)))
+  h <- h[order(h$time), , drop = FALSE]
+  h <- h[!duplicated(h$time) & is.finite(h$u10) & is.finite(h$v10), , drop = FALSE]
+  day <- as.Date(h$time + round(lon / 15) * 3600, tz = "UTC")
+  s <- sqrt(h$u10^2 + h$v10^2)
+  q <- pmax(s - wind_threshold, 0)^3 / pmax(s, 1e-6)
+  n <- tapply(rep(1, nrow(h)), day, sum)
+  m <- function(x) as.numeric(tapply(x, day, mean))
+  out <- data.frame(date = as.Date(names(n)), U = round(m(h$u10), 3), V = round(m(h$v10), 3), WS = round(m(s), 3),
+                    DU = round(m(h$u10 * q), 2), DV = round(m(h$v10 * q), 2), row.names = NULL)
+  out[as.numeric(n) >= 24, , drop = FALSE]
 }
 
 # Hourly amounts from a series that may be accumulated from 00 UTC: such a series rises within the
@@ -273,6 +364,9 @@ deaccumulate <- function(time, x) {
 #' @param T,P,SW Each a list with `pattern`, `scale` and `offset`, or a pattern alone (scale 1,
 #'   offset 0).
 #' @param Td Optional dewpoint temperature (degC after scale and offset), likewise.
+#' @param U,V Optional daily mean 10 m wind components (m/s, towards east and north), likewise. Daily
+#'   means give no drift potential (hourly winds are needed): [wind_climate()] then weights by the cube of
+#'   the daily mean speed instead.
 #' @param file_regex Template of the file names: `{pattern}` and `{year}` are replaced.
 #' @param elev Optional raster of the elevation (m) of the weather grid cells. Default: the ERA5
 #'   orography, when the archive is on the ERA5 grid.
@@ -282,13 +376,14 @@ deaccumulate <- function(time, x) {
 #'             P = list(pattern = "total_precipitation", scale = 0.01, offset = 0),
 #'             SW = list(pattern = "surface_solar_radiation_downwards", scale = 1 / 86400, offset = 0))
 #' @export
-era_var_map <- function(T, P, SW, Td = NULL, file_regex = "^ERA5_daily_{pattern}_{year}.*\\.tif$", elev = NULL) {
+era_var_map <- function(T, P, SW, Td = NULL, U = NULL, V = NULL, file_regex = "^ERA5_daily_{pattern}_{year}.*\\.tif$", elev = NULL) {
   fix <- function(v) {
     if (is.character(v)) v <- list(pattern = v)
     utils::modifyList(list(scale = 1, offset = 0), v)
   }
   vars <- list(T = fix(T), P = fix(P), SW = fix(SW))
   if (!is.null(Td)) vars$Td <- fix(Td)
+  if (!is.null(U) && !is.null(V)) { vars$U <- fix(U); vars$V <- fix(V) }
   list(vars = vars, file_regex = file_regex, elev = elev)
 }
 
@@ -337,6 +432,7 @@ weather_from_rasters <- function(aoi, dir, vars, years, s) {
   daily <- daily[stats::complete.cases(daily), ]
   if (is.null(daily$Td)) daily$Td <- NA_real_
   daily$VPD <- vpd(daily$T, daily$Td)          # from daily means: a lower bound of the daily mean deficit
+  if (!is.null(daily$U)) { daily$WS <- sqrt(daily$U^2 + daily$V^2); daily$DU <- NA_real_; daily$DV <- NA_real_ }
   structure(list(cells = cl, daily = daily[order(daily$cell_id, daily$date), ], source = "rasters"),
             class = "kinos_weather")
 }

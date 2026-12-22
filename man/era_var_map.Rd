@@ -9,6 +9,8 @@ era_var_map(
   P,
   SW,
   Td = NULL,
+  U = NULL,
+  V = NULL,
   file_regex = "^ERA5_daily_{pattern}_{year}.*\\\\.tif$",
   elev = NULL
 )
@@ -18,6 +20,10 @@ era_var_map(
 offset 0).}
 
 \item{Td}{Optional dewpoint temperature (degC after scale and offset), likewise.}
+
+\item{U, V}{Optional daily mean 10 m wind components (m/s, towards east and north), likewise. Daily
+means give no drift potential (hourly winds are needed): \code{\link[=wind_climate]{wind_climate()}} then weights by the cube of
+the daily mean speed instead.}
 
 \item{file_regex}{Template of the file names: \code{{pattern}} and \code{{year}} are replaced.}
 

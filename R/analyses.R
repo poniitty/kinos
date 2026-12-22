@@ -4,7 +4,7 @@
 #   climate_controls()   which seasonal weather drives each pixel's melt-out, and how that varies in space
 #   thermal_exposure()   heat and radiation sums of the snow-free period, and how much of their change
 #                        comes from earlier melt rather than warmer weather
-#   change_controls()    where the snow changed and varies most: terrain and mean snow as predictors
+#   (where the snow lies longest and changed most: snow_drivers(), R/snow_drivers.R)
 #   downscale_weather()  daily temperature and radiation at 30 m (lapse rate, terrain), on demand
 #
 # All write to `results/` in the landscape folder; kinos_summary() gathers the key numbers into `summary/`.
@@ -611,72 +611,4 @@ thermal_exposure <- function(ls, series = c("recon", "model"), period = NULL) {
       ls$site_name, series, min(yrs), max(yrs), summ$mean_gdd_free, summ$trend_gdd_free, summ$gdd_free_climate,
       summ$gdd_free_snow, summ$gdd_free_interaction)
   invisible(list(annual = annual, pixels = pix, bins = bins, summary = summ))
-}
-
-# ---- 5. where the snow changes and varies most ------------------------------------------------------------
-
-#' Where the snow changed and varies most
-#'
-#' Per pixel over a period: the trend (days per decade) and the year-to-year variability (standard
-#' deviation of the detrended series) of melt-out (`sdd`), onset and snow-cover duration (`scd`), and
-#' across pixels their relation to elevation, slope, northness, eastness, topographic position (~150 m,
-#' ~1 km), the radiation index and the pixel's mean of the same metric over the same period
-#' (design-weighted least squares on standardised predictors; standard errors robust within pixel
-#' clusters; partial R2 of each predictor).
-#'
-#' **Regression to the mean.** The mean is taken over the whole period, not over its first years: a
-#' first-decade mean shares its noise with the start of the trend, so pixels that happened to start
-#' high would show spurious declines. The least-squares trend and the whole-period mean are uncorrelated
-#' under pure noise (also autocorrelated, stationary noise), so a relation between them is not this
-#' artefact. The output reports both correlations as a check (`rtm_check`).
-#'
-#' Melt-out trends use only pixels whose snow never survived the summer in the period.
-#'
-#' @param ls A landscape after [reconstruct_snow()].
-#' @param series `"combined"`, `"recon"` or `"model"`.
-#' @param period Optional `c(first, last)` hydrological years.
-#' @return A list (`pixels`, `relations`, `rtm_check`), invisibly; CSV in `results/`
-#'   (`change_pixels.csv`, `change_relations.csv`, `change_rtm_check.csv`).
-#' @export
-change_controls <- function(ls, series = c("combined", "recon", "model"), period = NULL) {
-  check_landscape(ls); series <- match.arg(series)
-  px <- read_pixels(ls); w <- design_weights(px)
-  an <- read_annual(ls, series)
-  if (!is.null(period)) an <- an[an$hyear >= period[1] & an$hyear <= period[2], ]
-  yrs <- sort(unique(an$hyear))
-  out <- data.frame(pix = px$pix, weight = w, cluster = px$cluster)
-  rtm <- list()
-  for (v in c("sdd", "onset", "scd")) {
-    M <- rerun_matrix(an, v, yrs, px$pix)
-    if (v == "sdd") { surv <- colSums(M >= 367, na.rm = TRUE) > 0; M[, surv] <- NA }
-    r <- ols_trend(M, yrs)
-    fit <- sweep(outer(yrs - mean(yrs), r$slope), 2, colMeans(M, na.rm = TRUE), `+`)
-    out[[paste0(v, "_mean")]] <- colMeans(M, na.rm = TRUE)
-    out[[paste0(v, "_trend")]] <- 10 * r$slope
-    out[[paste0(v, "_trend_se")]] <- 10 * r$se
-    out[[paste0(v, "_iav")]] <- apply(M - fit, 2, stats::sd, na.rm = TRUE)
-    first <- yrs <= yrs[1] + 9
-    ok <- is.finite(out[[paste0(v, "_trend")]])
-    rtm[[v]] <- data.frame(metric = v,
-                           cor_trend_first_decade_mean = stats::cor(10 * r$slope[ok], colMeans(M[first, ok, drop = FALSE], na.rm = TRUE), use = "complete.obs"),
-                           cor_trend_period_mean = stats::cor(10 * r$slope[ok], colMeans(M[, ok, drop = FALSE], na.rm = TRUE), use = "complete.obs"))
-  }
-  P <- pixel_predictors(px)
-  rel <- list()
-  for (v in c("sdd", "onset", "scd")) for (k in c("trend", "iav")) {
-    Xp <- cbind(P, mean_of_metric = out[[paste0(v, "_mean")]])
-    rel[[paste(v, k)]] <- cbind(response = paste0(v, "_", k), wls_std(out[[paste0(v, "_", k)]], as.matrix(Xp), w, px$cluster))
-  }
-  rel <- do.call(rbind, rel); rownames(rel) <- NULL
-  out <- cbind(out, P)
-  d <- analysis_dir(ls)
-  utils::write.csv(out, file.path(d, "change_pixels.csv"), row.names = FALSE)
-  utils::write.csv(rel, file.path(d, "change_relations.csv"), row.names = FALSE)
-  rtm <- do.call(rbind, rtm)
-  utils::write.csv(rtm, file.path(d, "change_rtm_check.csv"), row.names = FALSE)
-  top <- function(resp) { r <- rel[rel$response == resp, ]; r$predictor[which.max(r$partial_r2)] }
-  msg("%s: change controls (%s %d-%d): R2 of the scd trend %.2f (strongest: %s), of its variability %.2f (strongest: %s)",
-      ls$site_name, series, min(yrs), max(yrs), rel$r2[rel$response == "scd_trend"][1], top("scd_trend"),
-      rel$r2[rel$response == "scd_iav"][1], top("scd_iav"))
-  invisible(list(pixels = out, relations = rel, rtm_check = rtm))
 }

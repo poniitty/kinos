@@ -4,7 +4,7 @@
 #' (Landsat, while the raw images exist), [sample_pixels()], [prepare_observations()], [get_weather()],
 #' [prepare_weather()], [fit_snow_model()], [reconstruct_snow()], [snow_trends()], [map_snow()] and the
 #' analyses ([model_daily()], [landscape_snow()], [climate_controls()], [thermal_exposure()],
-#' [change_controls()], [snow_continuity()]) with their summary ([kinos_summary()]).
+#' [wind_climate()], [snow_drivers()], [snow_continuity()]) with their summary ([kinos_summary()]).
 #' Nothing is deleted; use [clean_kinos()] when all work on the data is done.
 #'
 #' @param ls A landscape from [kinos_landscape()].
@@ -25,7 +25,9 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, sum
   }
   if (todo("pixels")) ls <- sample_pixels(ls)
   if (todo("observations")) ls <- prepare_observations(ls)
-  if (todo("weather")) ls <- get_weather(ls)
+  # landscapes whose weather came before the wind: get_weather() downloads only the wind (from the cache if there)
+  if (todo("weather") || (!isFALSE(ls$settings$weather$wind) && ls$steps$weather$source %in% c("era5land", "era5") &&
+                          !has_wind(ls))) ls <- get_weather(ls)
   if (todo("features")) ls <- prepare_weather(ls)
   if (todo("model")) ls <- fit_snow_model(ls)
   if (todo("reconstruction")) ls <- reconstruct_snow(ls)
@@ -42,7 +44,12 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, sum
     climate_controls(ls)
     thermal_exposure(ls, "recon")
     thermal_exposure(ls, "model")
-    change_controls(ls)
+    if (isFALSE(ls$settings$weather$wind) || !has_wind(ls)) {
+      if (!isFALSE(ls$settings$weather$wind)) msg("%s: no wind in the weather (get_weather(ls) downloads it): wind shelter without wind directions", ls$site_name)
+    } else wind_climate(ls)
+    if (requireNamespace("mgcv", quietly = TRUE)) {
+      for (r in c("typical", "trend", "variability")) snow_drivers(ls, r, plot = maps)
+    } else msg("snow_drivers() left out: the mgcv package is not installed")
     snow_continuity(ls, "recon", map = maps)
     if (maps && summary_map) map_summary(ls)
     kinos_summary(ls)
@@ -50,4 +57,14 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, sum
   }
   if (!analyses && maps && summary_map) map_summary(ls)
   invisible(ls)
+}
+
+# the landscape's weather has the 10 m wind
+has_wind <- function(ls) {
+  f <- lpath(ls, "weather", "daily.csv.gz")
+  if (!file.exists(f)) return(FALSE)
+  h <- names(utils::read.csv(gzfile(f), nrows = 2))
+  all(c("U", "V") %in% h) && {
+    d <- read_csv_any(f); mean(is.finite(d$U)) > 0.95
+  }
 }

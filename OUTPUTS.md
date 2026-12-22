@@ -213,10 +213,18 @@ Sections and their main numbers:
 - Means and trends of the snow-free degree days and radiation.
 - The trend split into its climate part, snow part and their interaction.
 
-**`change_controls`: where the snow changed most** (see
-[Where the snow changed](#where-the-snow-changed-and-varies-most))
-- How much terrain and mean snow explain the pixel trends (`_r2`) and year-to-year variability.
-- The strongest single predictor: its name in `description`, its partial R² in `value`.
+**`wind`: the snow-season wind and its change** (see [Snow-season wind](#snow-season-wind))
+- `drift_from`, `drift_steadiness`: where the drifting wind of the image years comes from, and how steadily.
+- `changed`: 1 if the wind of the years before the images differs clearly from the image years (the
+  reason in `description`): then the model hindcast of those years should be read with more care.
+- `drift_direction_turn_deg`, `mean_speed_diff_ms`, `drift_potential_ratio`: image years vs years before.
+- `mean_speed_trend_rel`, `dp_trend_rel`: relative trends per decade over all weather years.
+
+**`snow_drivers`: which terrain factors explain the snow** (see
+[What explains the snow](#what-explains-the-spatial-pattern-of-snow-and-its-change))
+- `<metric>_<response>_cv_r2`: spatial-block cross-validated R² of the terrain GAM.
+- `<metric>_<response>_top_unique_dev`: deviance explained by the strongest predictor alone beyond
+  the others (its name and shape in `description`).
 
 ### `summary/pixels.csv.gz`
 
@@ -252,7 +260,8 @@ that a single table can be analysed or mapped.
 - no prefix: all columns of `results/pixel_trends.csv` (see [Pixel trends](#resultspixel_trendscsv));
 - `cc_`: climate controls (`results/climate_controls_pixels.csv`);
 - `exp_recon_`, `exp_model_`: thermal exposure (`results/exposure_pixels_<series>.csv`);
-- `chg_`: trends and variability (`results/change_pixels.csv`);
+- `wind_shelter`, `sky_view`, `log_dist_sea`, `variability_<metric>`: terrain predictors and
+  year-to-year variability of the driver analysis (`results/drivers/snow_drivers_pixels.csv`);
 - `cont_`: snow continuity (`results/continuity_pixels_recon.csv`), e.g. `cont_class`,
   `cont_thaw_flag`.
 
@@ -582,16 +591,55 @@ Other files:
   cross-pixel slope of the snow part on the trend of snow-free days: degree days gained per extra
   snow-free day.
 
-### Where the snow changed and varies most
+### Snow-season wind
 
-`change_controls()` writes:
-- `results/change_pixels.csv`: per pixel and metric, `<m>_mean`, `<m>_trend` (± `_trend_se`, days
-  per decade) and `<m>_iav` (SD of the detrended series, days), with the terrain variables.
-- `results/change_relations.csv`: their relation to terrain and the pixel's mean of the same metric
-  (`coef_per_sd`, `se`, `p`, `partial_r2`, model `r2`).
-- `results/change_rtm_check.csv`: a regression-to-the-mean check. The correlation of trend with the
-  first-decade mean (biased) and with the whole-period mean (unbiased under noise). The relations
-  use the whole-period mean.
+`get_weather()` also downloads the ERA5-Land 10 m wind (u, v), hourly, and keeps per day the mean
+wind, the mean speed and the drift potential: the mean of the wind vector times
+max(0, speed - 5 m/s)^3 / speed, so only winds that can move snow count, and strong winds count much
+more. `wind_climate()` uses the days with a mean temperature below 0 °C at the pixels' median
+elevation (the snow-accumulation days) and writes to `results/wind/`:
+- `wind_annual.csv`: per hydrological year `drift_days`, `mean_speed` (m/s), `dp` (drift potential,
+  m³/s³ summed over the drift days), `rdp` (its resultant), `drift_u`, `drift_v`, `drift_from` (deg,
+  the direction the drifting wind comes from), `steadiness` (rdp / dp, 1 = one direction),
+  `wind_from` (mean wind).
+- `wind_rose.csv`: share of drift potential from 16 sectors (`from_deg`), for the image years, the
+  years before them and all years. The image-year rose weights the wind shelter.
+- `wind_change.csv`: image years against the years before them: turn of the drift direction (deg),
+  difference of mean speed (m/s) and ratio of drift potential, with bootstrap 95 % intervals over years.
+- `wind_trends.csv`: OLS and Sen trends per decade of speed, drift potential, its components and drift days.
+- `wind_summary.csv`: `changed` and `reason` (a turn over 20°, a drift potential ratio beyond 1.25 or
+  below 0.8, each with an interval excluding no change, or a mean-speed trend over 3 % per decade with
+  |z| > 2), `prevailing_drift_from`, `steadiness`.
+
+### What explains the spatial pattern of snow and its change
+
+`terrain_predictors()` adds, for the sampled pixels, `results/terrain_predictors.csv`:
+- `wind_shelter`: Winstral's Sx, the largest upwind horizon angle within 300 m (deg; positive in
+  lee, negative on exposed crests), per 22.5° sector and weighted by the drift rose of the image years
+  (`shelter_weighted` FALSE: no wind, all directions equal).
+- `sky_view`: sky-view factor, 1 - mean sin(horizon angle) over 16 directions within 1 km.
+  `edge_share` is the share of those rays cut by the raster edge.
+- `log_dist_sea`: log10(distance to the sea + 30 m). Sea: water patches of at least
+  `maps$sea_min_km2` or touching the edge, at most `observations$shore_max_water_elev` above sea level.
+
+`snow_drivers(ls, response)` fits per metric (melt-out `sdd`, `onset`, `scd`, and for `"typical"` the
+continuity `cont`) a GAM (mgcv `bam`, thin-plate splines, k = 6) of the sampled pixels on, in this priority order,
+elevation, distance to the sea, radiation, wind shelter, sky view, slope, eastness, and tpi at 1 km and
+150 m, after a screen that leaves out predictors that earlier ones describe (spline R² > 0.7 for a pair,
+> 0.9 jointly). Responses: `"typical"` (the pixel mean), `"trend"` (OLS trend, weighted by 1/(SE² +
+tau²); only pixels with comparable seasons), `"sen"` (Sen slope) and `"variability"` (SD of the
+detrended years, years of survival left out). For change, the pixel's typical value is a predictor too,
+right after elevation. Files in `results/drivers/`:
+- `snow_drivers_<response>_fit.csv`: n, deviance explained, adjusted R², spatial-block
+  cross-validated R² (1 km blocks, 5 folds) of the full model, without a location smooth and with
+  location alone.
+- `snow_drivers_<response>_importance.csv`: per predictor `unique_dev` (deviance lost when it is
+  left out), `alone_dev` (explained alone), edf, p and the shape of its effect.
+- `snow_drivers_<response>_shapes.csv`: partial effects (2–98 % range of the predictor, others at their
+  median) and marginal means in 10 bins.
+- `snow_drivers_<response>_screening.csv`: which predictors were kept and why not.
+- `snow_drivers_pixels.csv`: predictors and responses per pixel.
+- `figures/snow_drivers_<response>_<metric>.png`: the partial effects, strongest first.
 
 ---
 

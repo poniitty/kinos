@@ -1,5 +1,22 @@
 # kinos (development version)
 
+## Snow-season wind, terrain predictors and GAM driver analysis (replaces change_controls())
+
+* `get_weather()` also downloads the ERA5-Land 10 m wind. For a landscape that already has weather,
+  `get_weather(ls)` downloads only the wind (`weather$wind = FALSE` turns this off).
+* New `wind_climate()`: wind and drift potential of the snow-accumulation days (below 0 °C) per year,
+  the drift rose, and whether the wind of the years before the images differs from the image years
+  (direction turn, speed, drift potential, with bootstrap intervals; trends). If it changed, the
+  model hindcast of those years rests on a weaker footing (`results/wind/wind_summary.csv`).
+* New `terrain_predictors()`: wind shelter (Winstral Sx within 300 m, weighted by the drift rose),
+  sky-view factor (1 km) and distance to the sea for the sampled pixels.
+* New `snow_drivers()`, harmonized with ruska's `greening_drivers()`: GAMs of typical snow, trends,
+  Sen slopes and year-to-year variability of melt-out, onset and snow cover duration across the
+  sampled pixels on terrain predictors, with predictor screening, precision weights, spatial-block
+  cross-validation, importance, response shapes and figures (`results/drivers/`). Needs mgcv.
+* `change_controls()` is removed; `run_kinos()` runs `wind_climate()` and `snow_drivers()` for
+  "typical", "trend" and "variability" in the analyses, and `kinos_summary()` reports them.
+
 ## Fix: scenes lost in prepare_observations() on several workers
 
 * With more than one worker (`threads` > 1), every scene in which a shore pixel looked snowy failed

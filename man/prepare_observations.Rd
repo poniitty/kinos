@@ -34,9 +34,10 @@ cloud or artificial surfaces). Observations with \code{w < min_label_w} are drop
 (\code{r0}: its correlation with its reference in \code{\link[=check_geolocation]{check_geolocation()}}), so scenes that match their
 place poorly count less.
 
-Shoreline splash (setting \code{shore_filter}): breaking waves and foam at the shore of the sea or a large
-lake are often classified as snow. A snow label at a cell within \code{shore_px} pixels of a large water
-body (\code{shore_min_km2}, or any water body that reaches the edge of the snow-variable raster) is dropped
+Shoreline splash (setting \code{shore_filter}): breaking waves and foam on rough sea shores are often
+classified as snow. A snow label at a cell within \code{shore_px} pixels of the sea (a water body of at
+least \code{shore_min_km2}, or one that reaches the edge of the snow-variable raster, whose water level is
+at most \code{shore_max_water_elev} m; lakes above sea level are not tested) is dropped
 when, in the same scene, the land behind the shore (land cells within \code{shore_context_px} pixels,
 outside the shore band) is clear and nearly snow-free (snow share below \code{shore_max_context_snow}) and
 the adjacent water is open (classified as water, not snow). Snow on the shore with snow on the land

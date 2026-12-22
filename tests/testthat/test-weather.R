@@ -76,7 +76,7 @@ test_that("get_weather downloads missing days once and caches them", {
       p <- strsplit(id, " ")[[1]]; dd <- strsplit(p[1], "/")[[1]]
       h <- fake_hourly(dd[1], dd[2])
       utils::write.csv(data.frame(valid_time = format(h$time, "%Y-%m-%d %H:%M:%S"), t2m = h$t2m, tp = h$tp,
-                                  ssrd = h$ssrd), dest, row.names = FALSE)
+                                  ssrd = h$ssrd, u10 = 3, v10 = -4), dest, row.names = FALSE)
     },
     error = function(id) "boom"))
   on.exit(options(kinos.cds_api = NULL), add = TRUE)
@@ -86,6 +86,7 @@ test_that("get_weather downloads missing days once and caches them", {
   expect_equal(n1, nrow(w$cells))
   expect_equal(range(w$daily$date), as.Date(c("2020-01-01", "2020-12-31")))
   expect_true(all(w$daily$P == 24))
+  expect_true(all(w$daily$WS == 5 & w$daily$DU == 0))                      # 5 m/s: no drift
   # again: all from the cache
   w2 <- get_weather(fake_area(), source = "era5land", years = c(2020, 2020), poll = 0)
   expect_equal(n_req, n1)
@@ -125,7 +126,7 @@ test_that("get_weather on landscapes writes their weather", {
                   download = function(id, dest) {
                     dd <- strsplit(id, "/")[[1]]; h <- fake_hourly(dd[1], dd[2])
                     utils::write.csv(data.frame(valid_time = format(h$time, "%Y-%m-%d %H:%M:%S"), t2m = h$t2m,
-                                                tp = h$tp, ssrd = h$ssrd), dest, row.names = FALSE) },
+                                                tp = h$tp, ssrd = h$ssrd, u10 = 3, v10 = -4), dest, row.names = FALSE) },
                   error = function(id) "boom"))
   on.exit(options(op))
   dir.create(getOption("kinos.grid_dir"))

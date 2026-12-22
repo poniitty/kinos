@@ -25,6 +25,6 @@ trends, climate controls, thermal exposure and variability (whatever has been co
 }
 \details{
 Run the analyses first (\code{\link[=landscape_snow]{landscape_snow()}}, \code{\link[=climate_controls]{climate_controls()}}, \code{\link[=thermal_exposure]{thermal_exposure()}},
-\code{\link[=change_controls]{change_controls()}}, optionally \code{\link[=map_summary]{map_summary()}}); those not run are left out. Nothing large is copied: maps and daily data stay
+\code{\link[=wind_climate]{wind_climate()}}, \code{\link[=snow_drivers]{snow_drivers()}}, optionally \code{\link[=map_summary]{map_summary()}}); those not run are left out. Nothing large is copied: maps and daily data stay
 where they are and are described in the README.
 }

@@ -56,7 +56,7 @@ landscape_series <- function(w) {
   agg <- function(v) tapply(dd[[v]] * dd$wt, dd$date, sum) / tapply(dd$wt, dd$date, sum)
   d <- data.frame(date = as.Date(names(agg("T"))), T = as.numeric(agg("T")), P = as.numeric(agg("P")),
                   SW = as.numeric(agg("SW")))
-  hum <- intersect(c("Td", "VPD"), names(dd))
+  hum <- intersect(c("Td", "VPD", wind_cols()), names(dd))
   hum <- hum[vapply(hum, function(v) mean(is.finite(dd[[v]])) > 0.95, logical(1))]
   for (v in hum) { dv <- dd[is.finite(dd[[v]]), ]
     a <- tapply(dv[[v]] * dv$wt, dv$date, sum) / tapply(dv$wt, dv$date, sum)
@@ -64,6 +64,7 @@ landscape_series <- function(w) {
   all <- data.frame(date = seq(min(d$date), max(d$date), by = "day"))
   d <- merge(all, d, all.x = TRUE)
   for (v in c("T", "P", "SW", hum)) if (anyNA(d[[v]])) {
+    if (v %in% wind_cols() && mean(is.na(d[[v]])) > 0.05) { d[[v]] <- NULL; next }
     msg("  filling %d missing days of %s", sum(is.na(d[[v]])), v)
     d[[v]] <- stats::approx(seq_along(d[[v]]), d[[v]], seq_along(d[[v]]), rule = 2)$y
   }

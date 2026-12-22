@@ -135,6 +135,7 @@ kinos_defaults <- function() list(
     bucket_f_grid = c(0.5, 0.8, 1, 1.5, 2.5, 3.5, 5, 7),          # pixel melt factors tried (mm/degC/day)
     spinup_days = 240,            # weather before the first hydrological year (memories, snowpacks)
     dewpoint = TRUE,              # download the 2 m dewpoint (Td) and keep the daily vapour pressure deficit (VPD)
+    wind = TRUE,                  # download the 10 m wind (U, V, speed WS, drift potential DU, DV): wind_climate(), wind shelter
     humidity = FALSE,             # humidity in the daily model: dewpoint and positive-dewpoint memories (needs Td)
     dewpoint_lapse = -0.002,      # degC per m, dewpoint change with elevation
     phase = "air",                # rain-snow split by "air" temperature or by an approximate "wetbulb" temperature (needs Td)

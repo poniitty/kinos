@@ -94,7 +94,9 @@ climate_controls(ls)              # per pixel: winter vs spring, temperature vs 
 thermal_exposure(ls, "recon")     # degree days / radiation of the snow-free period; climate vs snow part
 thermal_exposure(ls, "model")     # the same over all weather years
 snow_continuity(ls)               # how continuous the snow cover is: continuous / intermittent / ephemeral
-change_controls(ls)               # where trends and variability are largest (terrain, mean snow)
+wind_climate(ls)                  # snow-season wind and drift: did it change during the study period?
+terrain_predictors(ls)            # wind shelter, sky-view factor, distance to the sea for the sampled pixels
+snow_drivers(ls, "typical")       # GAMs: which terrain factors explain typical snow (also "trend", "variability")
 kinos_summary(ls)                 # summary/: key numbers, one pixel table, README of all outputs
 p <- read_daily_snow(ls, "recon", 2020)  # daily snow probability, pixel x day of the hydrological year
 r <- downscale_weather(ls, as.Date(c("2020-06-01", "2020-08-31")), fun = "mean")  # T and SW at 30 m

@@ -190,12 +190,7 @@ shore_layers <- function(sv, cells, so) {
   max_el <- so$shore_max_water_elev
   if (length(ids) && !is.null(max_el) && is.finite(max_el) && "elevation" %in% names(sv)) {
     el <- terra::values(sv$elevation, mat = FALSE)
-    lvl <- vapply(ids, function(i) {
-      w <- !is.na(pt) & pt == i
-      z <- el[w]
-      if (!any(is.finite(z))) z <- el[box_sum(w, nr, nc, 1) > 0 & !wat]
-      if (any(is.finite(z))) stats::quantile(z, 0.05, na.rm = TRUE, names = FALSE) else NA_real_
-    }, numeric(1))
+    lvl <- vapply(ids, function(i) water_level(pt, i, el, wat, nr, nc), numeric(1))
     ids <- ids[!is.na(lvl) & lvl <= max_el]
   }
   large <- !is.na(pt) & pt %in% ids
