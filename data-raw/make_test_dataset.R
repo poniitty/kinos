@@ -22,10 +22,18 @@ library(terra)
 
 # ---- helpers ------------------------------------------------------------------------------------
 # window of crop_km where the snow-cover duration varies most (standard deviation in the window)
-pick_window <- function(sv, crop_km) {
+# (or, with center = c(lon, lat), a window of crop_km around that point, kept inside the landscape)
+pick_window <- function(sv, crop_km, center = NULL) {
   if (is.null(crop_km)) return(ext(sv))
   n <- round(crop_km * 1000 / res(sv)[1])
   if (n >= min(nrow(sv), ncol(sv))) return(ext(sv))
+  if (!is.null(center) && all(is.finite(center))) {
+    c0 <- crds(project(vect(matrix(center, 1), crs = "EPSG:4326"), crs(sv)))[1, ]
+    half <- (n * res(sv)[1]) / 2
+    c0[1] <- min(max(c0[1], xmin(sv) + half), xmax(sv) - half)
+    c0[2] <- min(max(c0[2], ymin(sv) + half), ymax(sv) - half)
+    return(align(ext(c0[1] - half, c0[1] + half, c0[2] - half, c0[2] + half), sv, snap = "near"))
+  }
   scd <- sv[["scd"]]
   f <- max(1, floor(n / 8))                            # coarse grid for the search
   a <- aggregate(scd, f, mean, na.rm = TRUE)
@@ -81,11 +89,14 @@ par_map <- function(xs, fun, cores, label, ...) {
 
 # ---- main ---------------------------------------------------------------------------------------
 # sites: data.frame with columns site, snowman_dir, and optionally kinos_dir (kinos out_dir, if not
-#   the default <snowman site>/kinos/; its weather is copied), snowpix_dir, ruska_geometry (NA where missing)
+#   the default <snowman site>/kinos/; its weather is copied), snowpix_dir, ruska_geometry (NA where missing),
+#   lon, lat (centre of the window; NA = where the snow-cover duration varies most)
+# kinos_outputs: also copy the small outputs of the kinos run (observations, scene and pixel tables,
+#   results tables, annual series, model files; not the daily stacks, features.rds or maps)
 # era_dir / era_vars: optional daily ERA5 raster archive (NULL = skip)
 make_test_dataset <- function(sites, out_dir, crop_km = 8, raw_images = TRUE, cores = 8,
-                              era_dir = NULL, era_vars = NULL, era_buffer_deg = 0.3) {
-for (cl in c("kinos_dir", "snowpix_dir", "ruska_geometry")) if (!cl %in% names(sites)) sites[[cl]] <- NA
+                              era_dir = NULL, era_vars = NULL, era_buffer_deg = 0.3, kinos_outputs = FALSE) {
+for (cl in c("kinos_dir", "snowpix_dir", "ruska_geometry", "lon", "lat")) if (!cl %in% names(sites)) sites[[cl]] <- NA
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 for (i in seq_len(nrow(sites))) {
   site <- sites$site[i]
@@ -96,7 +107,7 @@ for (i in seq_len(nrow(sites))) {
   svf <- svf[file.exists(svf)][1]
   if (is.na(svf)) stop("No snow_vars.tif / snow_variables.tif in ", sd_in)
   sv <- rast(svf)
-  e <- pick_window(sv, crop_km)
+  e <- pick_window(sv, crop_km, c(sites$lon[i], sites$lat[i]))
   message("window: ", paste(round(as.vector(e)), collapse = ", "), " (", crs(sv, describe = TRUE)$code, ")")
   for (d in c("imagery", "classifications", "predictors")) dir.create(file.path(sd_out, d), recursive = TRUE, showWarnings = FALSE)
   crop_write(svf, file.path(sd_out, "snow_vars.tif"), e, "FLT4S")
@@ -132,6 +143,16 @@ for (i in seq_len(nrow(sites))) {
     file.copy(file.path(kd, "weather"), wo, recursive = TRUE)
     file.copy(file.path(kd, "kinos.rds"), wo)
     message("kinos weather copied")
+    if (kinos_outputs) {
+      fs <- list.files(kd, recursive = TRUE, all.files = FALSE)
+      fs <- fs[!grepl("^(daily|weather|maps|results/maps|summary/maps)/|^features\\.rds$|\\.tif$|\\.png$|\\.pdf$", fs)]
+      fs <- fs[file.size(file.path(kd, fs)) < 100e6]
+      for (f in fs) {
+        dir.create(dirname(file.path(wo, f)), recursive = TRUE, showWarnings = FALSE)
+        file.copy(file.path(kd, f), file.path(wo, f), overwrite = TRUE)
+      }
+      message("kinos outputs: ", length(fs), " files, ", round(sum(file.size(file.path(kd, fs))) / 1e6), " MB")
+    }
   }
 
   # earlier snowpix run: the small tables and objects (not the maps)
@@ -215,6 +236,7 @@ sites <- data.frame(
   site        = c("kilpisjarvi", "svalbard"),                    # snowman site folder names
   snowman_dir = c("/scratch/project_XXXX/snowman/landsat",        # snowman base directory of each site
                   "/scratch/project_XXXX/snowman/landsat"),
+  lon = c(NA, NA), lat = c(NA, NA),  # optional: window centre (NA: where the snow-cover duration varies most)
   snowpix_dir = c(NA, NA),       # optional: folder of an earlier snowpix run of the site (e.g. .../landscape_123)
   ruska_geometry = c(NA, NA)     # optional: ruska's geometry.csv for the same site
 )
