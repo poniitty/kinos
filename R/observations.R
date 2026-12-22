@@ -69,13 +69,16 @@ prepare_observations <- function(ls, workers = NULL) {
   msg("%s: reading %d scenes at %d pixels", ls$site_name, sum(sc$classified & sc$geo_ok), nrow(pixels))
   res <- run_parallel(jobs, obs_read_scene, workers %||% ls$settings$threads, sv_file = ls$snow_vars,
                       cells = pixels$cell, so = so[c("qc_max_na", "qc_min_cert", "min_label_w", "shore_max_context_snow")],
-                      shore = shore)
+                      shore = shore, helpers = c("shore_splash", "box_sum"))
   qc <- do.call(rbind, lapply(res, `[[`, "qc"))
   scenes <- cbind(sc, qc)
   scenes$keep <- scenes$keep & scenes$geo_ok & scenes$classified
   scenes$reason <- ifelse(!scenes$classified, "no classification file",
                           ifelse(!scenes$geo_ok, "geolocation", scenes$reason))
   scenes$reason[scenes$keep] <- ""
+  err <- grepl("^error:", scenes$reason)
+  if (any(err)) warning(sum(err), " of ", nrow(scenes), " scenes failed with an error and were left out (",
+                        names(sort(table(scenes$reason[err]), decreasing = TRUE))[1], "); see scenes.rds", call. = FALSE)
   obs <- do.call(rbind, lapply(seq_along(res), function(k) {
     o <- res[[k]]$obs
     if (is.null(o) || !nrow(o) || !scenes$keep[k]) return(NULL)
@@ -114,7 +117,7 @@ prepare_observations <- function(ls, workers = NULL) {
 obs_read_scene <- function(job, sv_file, cells, so, shore = NULL) {
   empty <- data.frame(na_cvr = NA_real_, snow_cvr = NA_real_, avg_cert = NA_real_, cor_scd = NA_real_,
                       cor_wat = NA_real_, n_splash = 0L, keep = FALSE, reason = "")
-  if (!job$run) { empty$reason <- job$why %||% "geolocation"; return(list(qc = empty, obs = NULL)) }
+  if (!job$run) { empty$reason <- if (is.null(job$why)) "geolocation" else job$why; return(list(qc = empty, obs = NULL)) }
   tryCatch({
     s <- terra::rast(sv_file)
     r <- terra::rast(job$file)

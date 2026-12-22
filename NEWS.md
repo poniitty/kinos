@@ -1,5 +1,16 @@
 # kinos (development version)
 
+## Fix: scenes lost in prepare_observations() on several workers
+
+* With more than one worker (`threads` > 1), every scene in which a shore pixel looked snowy failed
+  with "could not find function shore_splash" and was left out silently: the shoreline-splash rule
+  called kinos functions that the worker processes, which do not load kinos, could not see. At
+  Kilpisjarvi (20 x 20 km) this dropped 568 of 1313 scenes, mostly March to June, so the snow season
+  lost most of its observations. Fixed (`run_parallel()` now sends the helper functions to the
+  workers), and a scene that fails with an error now gives a warning instead of disappearing.
+  Rerun from `prepare_observations()` on: `run_kinos(ls, redo = c("observations", "model",
+  "reconstruction", "trends", "maps", "model_daily", "summary"))`.
+
 ## Which scenes are used, and why not
 
 * `prepare_observations()` keeps every scene of snowman's scene table in `scenes.rds`, also those

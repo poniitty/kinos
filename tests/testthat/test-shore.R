@@ -46,3 +46,24 @@ test_that("sea_distance finds large water, also beyond the raster via polygons",
   d2 <- matrix(sea_distance(r, mc), 40, 40, byrow = TRUE)
   expect_equal(d2[1, 40], 115, tolerance = 1)                               # cell centre 1185 m, coast 1300 m
 })
+
+test_that("the shore rule works on parallel workers, which do not load kinos", {
+  skip_on_cran()
+  nr <- 20; nc <- 20
+  esalc <- matrix(2, nr, nc); esalc[, 1:8] <- 8
+  sv <- terra::rast(nrows = nr, ncols = nc, xmin = 0, xmax = 600, ymin = 0, ymax = 600, crs = "EPSG:32633")
+  sv <- c(terra::setValues(sv, as.vector(t(esalc))), terra::setValues(sv, 100))
+  names(sv) <- c("esalc", "scd")
+  so <- kinos_defaults()$observations
+  sh <- shore_layers(sv, seq_len(nr * nc), so)
+  m <- matrix(1, nr, nc); m[, 1:8] <- 2; m[, 9:10] <- 3
+  cl <- as.vector(t(m))
+  worker <- function(job, sh, nr, nc, ctx) sum(shore_splash(job, sh, nr, nc, ctx))
+  seq1 <- run_parallel(list(cl, cl), worker, 1, sh = sh, nr = nr, nc = nc, ctx = so$shore_max_context_snow)
+  par2 <- run_parallel(list(cl, cl), worker, 2, sh = sh, nr = nr, nc = nc, ctx = so$shore_max_context_snow,
+                       helpers = c("shore_splash", "box_sum"))
+  expect_equal(par2, seq1)
+  expect_gt(seq1[[1]], 0)
+  # without the helpers the workers fail: what made scenes drop out of prepare_observations()
+  expect_error(run_parallel(list(cl, cl), worker, 2, sh = sh, nr = nr, nc = nc, ctx = so$shore_max_context_snow))
+})

@@ -434,12 +434,17 @@ geo_shade_scene <- function(job, dem_file, max_far, max_shift, min_n = 1500) {
   out
 }
 
-# Apply fun to every element of xs on `workers` separate R processes (sequentially for 1)
-run_parallel <- function(xs, fun, workers = 1, ...) {
+# Apply fun to every element of xs on `workers` separate R processes (sequentially for 1).
+# `helpers`: kinos functions that fun calls; they are sent to the workers with it. The worker function
+# and its helpers use only base R and terra: they are sent without the package namespace, so the
+# workers need not load kinos (e.g. during development with devtools::load_all()). A kinos function
+# called by fun but not listed fails in the workers only (an error per job, not in a sequential run).
+run_parallel <- function(xs, fun, workers = 1, ..., helpers = character(0)) {
   workers <- max(1L, min(as.integer(workers), length(xs)))
   if (workers == 1) return(lapply(xs, fun, ...))
-  # the worker function uses only base R and terra: send it without the package namespace, so the
-  # workers need not load kinos (e.g. during development with devtools::load_all())
+  ns <- environment(run_parallel)
+  env <- new.env(parent = globalenv())
+  for (h in helpers) { f <- get(h, envir = ns); environment(f) <- globalenv(); assign(h, f, envir = env) }
   environment(fun) <- globalenv()
   old <- Sys.getenv(c("OMP_NUM_THREADS", "OMP_PROC_BIND"), unset = NA)
   Sys.setenv(OMP_NUM_THREADS = "1", OMP_PROC_BIND = "false")
@@ -447,5 +452,6 @@ run_parallel <- function(xs, fun, workers = 1, ...) {
   cl <- parallel::makeCluster(workers)
   on.exit(parallel::stopCluster(cl), add = TRUE)
   parallel::clusterEvalQ(cl, { requireNamespace("terra", quietly = TRUE); NULL })
+  if (length(helpers)) parallel::clusterExport(cl, helpers, envir = env)
   parallel::parLapplyLB(cl, xs, fun, ...)
 }
