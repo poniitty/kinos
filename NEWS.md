@@ -2,7 +2,7 @@
 
 ## Output documentation
 
-* `docs/OUTPUTS.md`: every output file a user needs, its variables, units and conventions, and a
+* `OUTPUTS.md`: every output file a user needs, its variables, units and conventions, and a
   guide to which metric answers which question; linked from the README and from each landscape's
   `summary/README.md`.
 * `summary/pixels.csv.gz`: one `design_w` column (was `design_w.x` and `design_w.y`), `slope` in

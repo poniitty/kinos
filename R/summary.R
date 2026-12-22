@@ -221,7 +221,7 @@ write_readme <- function(ls, d, kn) {
     sprintf("Written %s by kinos %s. Days are days of the hydrological year (day 1 = 1 %s) unless said otherwise.",
             format(Sys.time(), "%Y-%m-%d"), as.character(utils::packageVersion("kinos")), month.name[season_of(ls)$start]),
     "Series: `recon` image-anchored reconstruction (Landsat years); `model` the daily model alone (every year with weather, consistent through time); `combined` the reconstruction extended back with the model, shifted by their mean difference.", "",
-    "Full description of every file and variable: https://github.com/poniitty/kinos/blob/main/docs/OUTPUTS.md", "",
+    "Full description of every file and variable: https://github.com/poniitty/kinos/blob/main/OUTPUTS.md", "",
     "## summary/ (start here)", "",
     "| File | Content |", "|---|---|",
     "| `key_numbers.csv` | the main numbers, one per row (section, metric, value, unit, series, first and last year, description); the same rows for every landscape: stack them with `collect_summaries()` |",
