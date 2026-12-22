@@ -3,7 +3,16 @@ test_that("the analyses and the summary run on a synthetic landscape", {
   skip_on_cran()
   fs <- fake_site()
   ls <- suppressMessages(sample_pixels(fs$ls))
+  # a scene in the scene table without a classification file is listed with its reason, not dropped silently
+  tab <- utils::read.csv(ls$scene_table)
+  extra <- tab[1, ]; extra$file <- "not_classified.tif"; extra$date <- "2000-07-01"
+  utils::write.csv(rbind(tab, extra), ls$scene_table, row.names = FALSE)
   ls <- suppressMessages(prepare_observations(ls))
+  qc <- utils::read.csv(file.path(ls$dir, "results", "diagnostics", "scenes_qc.csv"))
+  expect_equal(nrow(qc), nrow(tab) + 1)
+  expect_equal(qc$reason[qc$file == "not_classified.tif"], "no classification file")
+  expect_true(all(qc$reason[qc$keep] == "kept") && all(qc$n_obs[!qc$keep] == 0) && all(qc$n_obs[qc$keep] > 0))
+  expect_equal(sum(qc$keep), ls$steps$observations$n_scenes)
   ls <- suppressMessages(prepare_weather(ls))
   ls <- suppressMessages(fit_snow_model(ls))
   ls <- suppressMessages(reconstruct_snow(ls))

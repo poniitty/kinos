@@ -36,8 +36,9 @@ prepare_observations <- function(ls, workers = NULL) {
   hs <- season_of(ls)$start
   sc <- read_csv_any(ls$scene_table); sc$date <- as.Date(sc$date)
   cls_dir <- file.path(ls$site_dir, "classifications")
-  sc <- sc[file.exists(file.path(cls_dir, sc$file)), c("file", "date"), drop = FALSE]
-  sc <- sc[order(sc$date), , drop = FALSE]
+  sc <- sc[order(sc$date), c("file", "date"), drop = FALSE]
+  # every scene of snowman's scene table stays in scenes.rds, with the reason when it is not used
+  sc$classified <- file.exists(file.path(cls_dir, sc$file))
   sc$scene <- seq_len(nrow(sc))
   sc$shift_x <- 0L; sc$shift_y <- 0L; sc$geo_ok <- TRUE; sc$r0 <- NA_real_
 
@@ -60,15 +61,21 @@ prepare_observations <- function(ls, workers = NULL) {
   if (!is.null(shore)) msg("Shoreline: %d of %d sampled pixels within %d px of the sea or a large lake",
                            sum(shore$is_shore[pixels$cell]), nrow(pixels), so$shore_px)
   jobs <- lapply(seq_len(nrow(sc)), function(k) list(
-    file = file.path(cls_dir, sc$file[k]), sx = sc$shift_x[k], sy = sc$shift_y[k], run = sc$geo_ok[k]))
-  msg("%s: reading %d scenes at %d pixels", ls$site_name, nrow(sc), nrow(pixels))
+    file = file.path(cls_dir, sc$file[k]), sx = sc$shift_x[k], sy = sc$shift_y[k],
+    run = sc$geo_ok[k] && sc$classified[k], why = if (!sc$classified[k]) "no classification file" else "geolocation"))
+  if (any(!sc$classified))
+    msg("%d of %d scenes in the scene table have no classification file (not classified by snowman)",
+        sum(!sc$classified), nrow(sc))
+  msg("%s: reading %d scenes at %d pixels", ls$site_name, sum(sc$classified & sc$geo_ok), nrow(pixels))
   res <- run_parallel(jobs, obs_read_scene, workers %||% ls$settings$threads, sv_file = ls$snow_vars,
                       cells = pixels$cell, so = so[c("qc_max_na", "qc_min_cert", "min_label_w", "shore_max_context_snow")],
                       shore = shore)
   qc <- do.call(rbind, lapply(res, `[[`, "qc"))
   scenes <- cbind(sc, qc)
-  scenes$keep <- scenes$keep & scenes$geo_ok
-  scenes$reason <- ifelse(!scenes$geo_ok, "geolocation", scenes$reason)
+  scenes$keep <- scenes$keep & scenes$geo_ok & scenes$classified
+  scenes$reason <- ifelse(!scenes$classified, "no classification file",
+                          ifelse(!scenes$geo_ok, "geolocation", scenes$reason))
+  scenes$reason[scenes$keep] <- ""
   obs <- do.call(rbind, lapply(seq_along(res), function(k) {
     o <- res[[k]]$obs
     if (is.null(o) || !nrow(o) || !scenes$keep[k]) return(NULL)
@@ -89,10 +96,17 @@ prepare_observations <- function(ls, workers = NULL) {
   rownames(obs) <- NULL
   saveRDS(scenes, lpath(ls, "scenes.rds"))
   saveRDS(obs, lpath(ls, "obs.rds"))
+  # the same, readable: one row per scene of the scene table, with the quality values and the reason
+  sq <- scenes; sq$n_obs <- tabulate(obs$scene, nrow(scenes)); sq$reason[sq$keep] <- "kept"
+  utils::write.csv(sq[, c("scene", "file", "date", "keep", "reason", "n_obs", "na_cvr", "snow_cvr", "avg_cert",
+                          "cor_scd", "cor_wat", "n_splash", "shift_x", "shift_y", "r0")],
+                   rpath(ls, "diagnostics", "scenes_qc.csv"), row.names = FALSE)
   npp <- tabulate(obs$pix, nrow(pixels))
-  msg("Scenes kept: %d of %d; observations: %d; per pixel median %.0f (range %d-%d); hydrological years %d-%d",
-      sum(scenes$keep), nrow(scenes), nrow(obs), stats::median(npp), min(npp), max(npp),
-      min(obs$hyear), max(obs$hyear))
+  why <- table(scenes$reason[!scenes$keep])
+  msg("Scenes kept: %d of %d%s; observations: %d; per pixel median %.0f (range %d-%d); hydrological years %d-%d",
+      sum(scenes$keep), nrow(scenes),
+      if (length(why)) paste0(" (left out: ", paste(sprintf("%s %d", names(why), as.integer(why)), collapse = ", "), ")") else "",
+      nrow(obs), stats::median(npp), min(npp), max(npp), min(obs$hyear), max(obs$hyear))
   invisible(mark_done(ls, "observations", n_scenes = sum(scenes$keep), n_obs = nrow(obs)))
 }
 
@@ -100,7 +114,7 @@ prepare_observations <- function(ls, workers = NULL) {
 obs_read_scene <- function(job, sv_file, cells, so, shore = NULL) {
   empty <- data.frame(na_cvr = NA_real_, snow_cvr = NA_real_, avg_cert = NA_real_, cor_scd = NA_real_,
                       cor_wat = NA_real_, n_splash = 0L, keep = FALSE, reason = "")
-  if (!job$run) { empty$reason <- "geolocation"; return(list(qc = empty, obs = NULL)) }
+  if (!job$run) { empty$reason <- job$why %||% "geolocation"; return(list(qc = empty, obs = NULL)) }
   tryCatch({
     s <- terra::rast(sv_file)
     r <- terra::rast(job$file)

@@ -1,5 +1,12 @@
 # kinos (development version)
 
+## Which scenes are used, and why not
+
+* `prepare_observations()` keeps every scene of snowman's scene table in `scenes.rds`, also those
+  without a classification file (before, they were dropped silently), and writes
+  `results/diagnostics/scenes_qc.csv`: one row per scene with `keep`, the `reason` it was left out,
+  the number of observations it gave and its quality values. The log line now counts the reasons.
+
 ## Fix: pixels without a lasting snow season in any year
 
 * `snow_trends()` failed with "missing value where TRUE/FALSE needed" when a pixel had no lasting
