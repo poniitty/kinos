@@ -107,6 +107,8 @@ ad <- annual_drivers(ls)                              # model-free cross-check: 
 ls <- sensor_effects(ls)                              # TM / ETM+ / OLI-2 differences against OLI (diagnostic)
 ```
 
+Every output file, its variables, units and how to interpret them: [docs/OUTPUTS.md](docs/OUTPUTS.md).
+
 | Output (in `<site>/kinos/`) | Contents | Read with |
 |---|---|---|
 | `summary/key_numbers.csv` | The main numbers, the same rows for every landscape | `collect_summaries()` |

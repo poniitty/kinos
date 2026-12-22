@@ -1,5 +1,15 @@
 # kinos (development version)
 
+## Output documentation
+
+* `docs/OUTPUTS.md`: every output file a user needs, its variables, units and conventions, and a
+  guide to which metric answers which question; linked from the README and from each landscape's
+  `summary/README.md`.
+* `summary/pixels.csv.gz`: one `design_w` column (was `design_w.x` and `design_w.y`), `slope` in
+  degrees (was radians). `continuity_pixels_recon.csv`: the normalised weight is now `weight` (was
+  mislabelled `design_w`). Units of the thermal-exposure and climate-control trends in the key
+  numbers now say per decade.
+
 ## Snow continuity, Theil-Sen trends, years without snow, climatic treelines
 
 * `snow_continuity()`: how continuous the snow cover is in the snow season, per pixel and for the

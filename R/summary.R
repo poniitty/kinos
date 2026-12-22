@@ -128,7 +128,10 @@ kinos_summary <- function(ls) {
   # ---- climate controls
   cc <- a("climate_controls_summary.csv")
   if (!is.null(cc)) for (v in setdiff(names(cc), c("series", "first", "last", "n_pixels")))
-    add("climate_controls", v, cc[[v]], if (grepl("share|r2", v)) "share" else if (grepl("trend|contrib", v)) "per decade" else "",
+    add("climate_controls", v, cc[[v]],
+        if (grepl("share|r2", v)) "share" else if (grepl("^contrib_|^sdd_trend$|^explained_trend$", v)) "day/decade" else
+          c(trend_acc_snowfall = "mm/decade", trend_acc_temperature = "degC/decade",
+            trend_melt_warmth = "degree day/decade", trend_melt_radiation = "W m-2/decade")[v] |> unname() |> (\(u) if (is.na(u)) "" else u)(),
         cc$series, cc$first, cc$last)
   ccr <- a("climate_controls_relations.csv")
   if (!is.null(ccr)) for (resp in c("winter_share", "temperature_share")) {
@@ -145,7 +148,7 @@ kinos_summary <- function(ls) {
     unit <- c(cont = "share", thaws = "per season", thaw_days = "day", out_share = "share", no_season = "share",
               class = "", share_continuous = "share", share_intermittent = "share", share_ephemeral = "share",
               cont_trend = "share/decade", cont_trend_se = "share/decade", cont_sen = "share/decade", cont_mk_z = "z",
-              thaws_trend = "per decade", thaws_sen = "per decade")
+              thaws_trend = "thaws per season/decade", thaws_sen = "thaws per season/decade")
     desc <- c(cont = "snow-covered share of the snow season (design-weighted mean)",
               class = "landscape class: 1 continuous, 2 intermittent, 3 ephemeral",
               thaws = "snow-free spells inside the season", out_share = "share of snow days outside the snow season",
@@ -161,7 +164,10 @@ kinos_summary <- function(ls) {
     ex <- a(sprintf("exposure_summary_%s.csv", sr))
     if (is.null(ex)) next
     for (v in setdiff(names(ex), c("series", "first", "last", "n_years")))
-      add("thermal_exposure", v, ex[[v]], if (grepl("sw", v)) "MJ m-2" else if (grepl("days", v)) "day" else "degree day",
+      add("thermal_exposure", v, ex[[v]],
+          if (v == "snow_part_per_free_day") "degree day per day" else
+            paste0(if (grepl("sw", v)) "MJ m-2" else if (grepl("days", v)) "day" else "degree day",
+                   if (grepl("^trend_|_climate$|_snow$|_interaction$", v)) "/decade" else ""),
           sr, ex$first, ex$last)
   }
 
@@ -182,19 +188,20 @@ kinos_summary <- function(ls) {
   tab <- px[, intersect(c("pix", "type", "point_id", "x", "y", "elev", "slope", "northness", "eastness", "rad_may",
                           "tpi_s", "tpi_l", "scd", "esalc", "stratum", "cluster", "design_w"), names(px))]
   names(tab)[names(tab) == "scd"] <- "scd_snowman"
+  if ("slope" %in% names(tab)) tab$slope <- tab$slope * 180 / pi         # degrees, as in the analysis tables
   join <- function(tab, x, prefix, drop = c("weight", "cluster", "elevation")) {
     if (is.null(x)) return(tab)
     x <- x[, setdiff(names(x), drop), drop = FALSE]
     names(x)[names(x) != "pix"] <- paste0(prefix, names(x)[names(x) != "pix"])
     merge(tab, x, by = "pix", all.x = TRUE)
   }
-  if (!is.null(pt)) tab <- join(tab, pt, "", drop = c("x", "y", "elev"))
+  if (!is.null(pt)) tab <- join(tab, pt, "", drop = c("x", "y", "elev", "design_w"))
   tab <- join(tab, a("climate_controls_pixels.csv"), "cc_", drop = c("weight", "cluster", "elevation", "mean_scd"))
   tab <- join(tab, a("exposure_pixels_recon.csv"), "exp_recon_")
   tab <- join(tab, a("exposure_pixels_model.csv"), "exp_model_")
   tab <- join(tab, a("change_pixels.csv"), "chg_", drop = c("weight", "cluster", "elevation", "slope", "northness", "eastness",
                                                            "tpi_150m", "tpi_1km", "radiation_index"))
-  tab <- join(tab, a("continuity_pixels_recon.csv"), "cont_", drop = c("x", "y", "elev", "design_w"))
+  tab <- join(tab, a("continuity_pixels_recon.csv"), "cont_", drop = c("x", "y", "elev", "weight", "design_w"))
   num <- vapply(tab, is.numeric, logical(1)); tab[num] <- lapply(tab[num], function(v) signif(v, 5))
   write_csv_gz(tab[order(tab$pix), ], file.path(d, "pixels.csv.gz"))
   la <- a("landscape_annual.csv")
@@ -214,6 +221,7 @@ write_readme <- function(ls, d, kn) {
     sprintf("Written %s by kinos %s. Days are days of the hydrological year (day 1 = 1 %s) unless said otherwise.",
             format(Sys.time(), "%Y-%m-%d"), as.character(utils::packageVersion("kinos")), month.name[season_of(ls)$start]),
     "Series: `recon` image-anchored reconstruction (Landsat years); `model` the daily model alone (every year with weather, consistent through time); `combined` the reconstruction extended back with the model, shifted by their mean difference.", "",
+    "Full description of every file and variable: https://github.com/poniitty/kinos/blob/main/docs/OUTPUTS.md", "",
     "## summary/ (start here)", "",
     "| File | Content |", "|---|---|",
     "| `key_numbers.csv` | the main numbers, one per row (section, metric, value, unit, series, first and last year, description); the same rows for every landscape: stack them with `collect_summaries()` |",

@@ -60,7 +60,7 @@ snow_continuity <- function(ls, series = c("recon", "model"), period = NULL, map
   # pixel means and classes
   g <- match(ann$pix, px$pix)
   mn <- function(v) as.numeric(tapply(ann[[v]], factor(g, seq_len(n)), mean, na.rm = TRUE))
-  pix <- data.frame(pix = px$pix, x = px$x, y = px$y, elev = px$elev, design_w = w, n_years = as.integer(table(factor(g, seq_len(n)))),
+  pix <- data.frame(pix = px$pix, x = px$x, y = px$y, elev = px$elev, weight = w, n_years = as.integer(table(factor(g, seq_len(n)))),
                     cont = mn("cont"), thaws = mn("thaws"), thaw_days = mn("thaw_days"), out_share = mn("out_share"),
                     no_season = mn("no_season"))
   pix$class <- continuity_class(pix$cont, pix$thaws, pix$out_share, pix$no_season, cs)
