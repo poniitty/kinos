@@ -44,13 +44,13 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, sum
     climate_controls(ls)
     thermal_exposure(ls, "recon")
     thermal_exposure(ls, "model")
+    snow_continuity(ls, "recon", map = maps)      # before snow_drivers(): its typical continuity
     if (isFALSE(ls$settings$weather$wind) || !has_wind(ls)) {
       if (!isFALSE(ls$settings$weather$wind)) msg("%s: no wind in the weather (get_weather(ls) downloads it): wind shelter without wind directions", ls$site_name)
     } else wind_climate(ls)
     if (requireNamespace("mgcv", quietly = TRUE)) {
       for (r in c("typical", "trend", "variability")) snow_drivers(ls, r, plot = maps)
     } else msg("snow_drivers() left out: the mgcv package is not installed")
-    snow_continuity(ls, "recon", map = maps)
     if (maps && summary_map) map_summary(ls)
     kinos_summary(ls)
     ls <- load_landscape(ls$dir)
