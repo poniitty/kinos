@@ -8,6 +8,9 @@
   Kilpisjarvi (20 x 20 km) this dropped 568 of 1313 scenes, mostly March to June, so the snow season
   lost most of its observations. Fixed (`run_parallel()` now sends the helper functions to the
   workers), and a scene that fails with an error now gives a warning instead of disappearing.
+* The shoreline-splash test is now applied only at the sea: water bodies whose level is at most
+  `observations$shore_max_water_elev` (10 m; the low 5 % of their DEM elevation, or of the land next to
+  them). Splash is a problem of rough sea shores (clear at sub-Antarctic islands), not of lakes.
   Rerun from `prepare_observations()` on: `run_kinos(ls, redo = c("observations", "model",
   "reconstruction", "trends", "maps", "model_daily", "summary"))`.
 

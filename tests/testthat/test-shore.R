@@ -67,3 +67,22 @@ test_that("the shore rule works on parallel workers, which do not load kinos", {
   # without the helpers the workers fail: what made scenes drop out of prepare_observations()
   expect_error(run_parallel(list(cl, cl), worker, 2, sh = sh, nr = nr, nc = nc, ctx = so$shore_max_context_snow))
 })
+
+test_that("the splash test applies to the sea, not to lakes above sea level", {
+  nr <- 20; nc <- 20
+  esalc <- matrix(2, nr, nc); esalc[, 1:8] <- 8
+  base <- terra::rast(nrows = nr, ncols = nc, xmin = 0, xmax = 600, ymin = 0, ymax = 600, crs = "EPSG:32633")
+  mk <- function(water_el, land_el = 40) {
+    el <- matrix(land_el, nr, nc); el[, 1:8] <- water_el
+    sv <- c(terra::setValues(base, as.vector(t(esalc))), terra::setValues(base, 100),
+            terra::setValues(base, as.vector(t(el))))
+    names(sv) <- c("esalc", "scd", "elevation"); sv
+  }
+  so <- kinos_defaults()$observations
+  expect_false(is.null(shore_layers(mk(0), seq_len(nr * nc), so)))          # sea: tested
+  expect_null(shore_layers(mk(473, 480), seq_len(nr * nc), so))             # mountain lake: not tested
+  expect_false(is.null(shore_layers(mk(NA, 3), seq_len(nr * nc), so)))      # no DEM on the water: the land next to it
+  expect_false(is.null(shore_layers(mk(0, 60), seq_len(nr * nc), so)))      # cliff coast: still the sea
+  so$shore_max_water_elev <- NULL
+  expect_false(is.null(shore_layers(mk(473, 480), seq_len(nr * nc), so)))   # rule off: every large water body
+})

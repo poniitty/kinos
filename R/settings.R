@@ -112,8 +112,10 @@ kinos_defaults <- function() list(
     use_geolocation = TRUE,       # drop scenes that fail check_geolocation() and apply its one-pixel shifts
     geo_weight = NULL,            # e.g. 0.6: scale the weight of tested scenes by min(1, r0 / 0.6)
     shore_filter = TRUE,          # drop snow labels that look like wave splash at the shore (see prepare_observations)
-    shore_px = 2,                 # shore band: cells within this many pixels of the sea or a large lake
-    shore_min_km2 = 1,            # smallest lake counted as large (water reaching the raster edge always is)
+    shore_px = 2,                 # shore band: cells within this many pixels of the sea
+    shore_min_km2 = 1,            # smallest water body tested (water reaching the raster edge always is)
+    shore_max_water_elev = 10,    # only water at sea level (m; its low 5 % of elevation): splash is a sea-shore
+                                  # problem, not a lake one. NULL: all large water bodies
     shore_context_px = 6,         # the land behind the shore: land cells within this many pixels, outside the band
     shore_max_context_snow = 0.1  # splash if the land behind has less snow than this share (and the water is open)
   ),

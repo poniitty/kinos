@@ -15,9 +15,10 @@
 #' (`r0`: its correlation with its reference in [check_geolocation()]), so scenes that match their
 #' place poorly count less.
 #'
-#' Shoreline splash (setting `shore_filter`): breaking waves and foam at the shore of the sea or a large
-#' lake are often classified as snow. A snow label at a cell within `shore_px` pixels of a large water
-#' body (`shore_min_km2`, or any water body that reaches the edge of the snow-variable raster) is dropped
+#' Shoreline splash (setting `shore_filter`): breaking waves and foam on rough sea shores are often
+#' classified as snow. A snow label at a cell within `shore_px` pixels of the sea (a water body of at
+#' least `shore_min_km2`, or one that reaches the edge of the snow-variable raster, whose water level is
+#' at most `shore_max_water_elev` m; lakes above sea level are not tested) is dropped
 #' when, in the same scene, the land behind the shore (land cells within `shore_context_px` pixels,
 #' outside the shore band) is clear and nearly snow-free (snow share below `shore_max_context_snow`) and
 #' the adjacent water is open (classified as water, not snow). Snow on the shore with snow on the land
@@ -58,7 +59,7 @@ prepare_observations <- function(ls, workers = NULL) {
 
   sv <- terra::rast(ls$snow_vars)
   shore <- if (isTRUE(so$shore_filter)) shore_layers(sv, pixels$cell, so) else NULL
-  if (!is.null(shore)) msg("Shoreline: %d of %d sampled pixels within %d px of the sea or a large lake",
+  if (!is.null(shore)) msg("Shoreline: %d of %d sampled pixels within %d px of the sea (splash test)",
                            sum(shore$is_shore[pixels$cell]), nrow(pixels), so$shore_px)
   jobs <- lapply(seq_len(nrow(sc)), function(k) list(
     file = file.path(cls_dir, sc$file[k]), sx = sc$shift_x[k], sy = sc$shift_y[k],
@@ -168,9 +169,9 @@ obs_read_scene <- function(job, sv_file, cells, so, shore = NULL) {
 }
 
 # ---- shoreline splash ---------------------------------------------------------------------------------
-# Masks of the shore band of large water bodies (sea or lakes of at least shore_min_km2, or water
-# reaching the raster edge), the land behind it and the water next to it. NULL when no sampled cell is
-# on such a shore.
+# Masks of the shore band of the sea (water bodies of at least shore_min_km2, or reaching the raster
+# edge, whose water level is at most shore_max_water_elev m), the land behind it and the water next to
+# it. NULL when no sampled cell is on such a shore.
 shore_layers <- function(sv, cells, so) {
   nr <- terra::nrow(sv); nc <- terra::ncol(sv)
   wat <- terra::values(sv$esalc, mat = FALSE) %in% 8
@@ -182,7 +183,22 @@ shore_layers <- function(sv, cells, so) {
   cell_km2 <- prod(terra::res(sv)) / 1e6
   if (terra::is.lonlat(sv)) cell_km2 <- mean(terra::values(terra::cellSize(sv, unit = "km"), mat = FALSE))
   big_ids <- as.numeric(names(which(table(pt) * cell_km2 >= so$shore_min_km2)))
-  large <- !is.na(pt) & pt %in% c(big_ids, edge_ids[!is.na(edge_ids)])
+  ids <- unique(c(big_ids, edge_ids[!is.na(edge_ids)]))
+  # only water at sea level: breaking waves and foam come from the sea, not from lakes. The level of a
+  # water body is the low end (5 %) of its elevation, or of the land right next to it where the DEM
+  # has no values on the water; on a cliff coast the shore itself may be high, but the water is not
+  max_el <- so$shore_max_water_elev
+  if (length(ids) && !is.null(max_el) && is.finite(max_el) && "elevation" %in% names(sv)) {
+    el <- terra::values(sv$elevation, mat = FALSE)
+    lvl <- vapply(ids, function(i) {
+      w <- !is.na(pt) & pt == i
+      z <- el[w]
+      if (!any(is.finite(z))) z <- el[box_sum(w, nr, nc, 1) > 0 & !wat]
+      if (any(is.finite(z))) stats::quantile(z, 0.05, na.rm = TRUE, names = FALSE) else NA_real_
+    }, numeric(1))
+    ids <- ids[!is.na(lvl) & lvl <= max_el]
+  }
+  large <- !is.na(pt) & pt %in% ids
   if (!any(large)) return(NULL)
   near <- box_sum(large, nr, nc, so$shore_px) > 0
   is_shore <- near & !wat

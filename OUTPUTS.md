@@ -650,7 +650,7 @@ In `results/diagnostics/`, for checking the run:
 | `model_skill.csv` | the same per season (onset, melt) and melt-timing class of the pixels |
 | `skill_melt_timing.csv` | model melt-out vs reconstruction per melt-timing class (MAE, bias, correlation of yearly anomalies) |
 | `assim_tuning.csv` | the reconstruction's tuning grid (Brier score of withheld observations); the best value should not sit at an edge |
-| `scenes_qc.csv` | every scene of snowman's scene table: `keep`, `reason` when left out (`no classification file`, `geolocation`, `missing data` = 90 % or more of the landscape cloud or no data, `low confidence`, `snow pattern`), `n_obs` (observations it gave), the quality values (`na_cvr` share cloud/no data, `snow_cvr`, `avg_cert`, `cor_scd`, `cor_wat`), shore-splash labels dropped, registration shift and `r0` |
+| `scenes_qc.csv` | every scene of snowman's scene table: `keep`, `reason` when left out (`no classification file`, `geolocation`, `missing data` = 90 % or more of the landscape cloud or no data, `low confidence`, `snow pattern`), `n_obs` (observations it gave), the quality values (`na_cvr` share cloud/no data, `snow_cvr`, `avg_cert`, `cor_scd`, `cor_wat`), `n_splash` (snow labels dropped as wave splash on sea shores), registration shift and `r0` |
 | `scenes_removed.csv` | scenes removed by the reconstruction's scene check |
 | `sensor_effects.csv`, `sensor_scene_effects.csv` | (`sensor_effects()`) TM, ETM+ and OLI-2 differences against OLI |
 | `annual_model_folds.csv.gz` | (setting `fold_spread`) annual metrics of every fold model, an uncertainty estimate |
