@@ -1,5 +1,15 @@
 # kinos (development version)
 
+## Fix: pixels without a lasting snow season in any year
+
+* `snow_trends()` failed with "missing value where TRUE/FALSE needed" when a pixel had no lasting
+  snow season in any year of a series (coastal lowland pixels in the image years) while all other
+  pixels were seasonal: its survival share was NaN and its persistence class NA. A year without a
+  lasting season now counts as a year the snow did not survive, so such a pixel is seasonal with an
+  absent share of 1 (trend flag 1: melt-out and onset trends left out, snow-day trend kept). The
+  survival share (also in `map_trends()` / `map_summary()`) is now taken over all years with data, not
+  only the years with a melt-out.
+
 ## Output documentation
 
 * `OUTPUTS.md`: every output file a user needs, its variables, units and conventions, and a

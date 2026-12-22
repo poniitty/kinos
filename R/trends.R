@@ -71,9 +71,15 @@ snow_trends <- function(ls, periods = NULL) {
       M
     }
     S <- mat("sdd")
-    share <- colMeans(S >= 367, na.rm = TRUE)
+    C <- mat("scd")
+    # survival per year with data: a year without a lasting snow season (melt-out NA) is a year the snow
+    # did not survive, not a missing year; a pixel with no such season in any year is seasonal (share 0)
+    # and flagged by its absent share below, not left without a class
+    Z <- S >= 367 & !is.na(S); Z[is.na(C)] <- NA
+    nobs <- colSums(!is.na(C))
+    share <- ifelse(nobs > 0, colSums(Z, na.rm = TRUE) / pmax(nobs, 1), NA_real_)
     cls <- persistence_class(share, thr)
-    sv <- survival_trend(S >= 367, yrs, which(cls != "seasonal"))
+    sv <- survival_trend(Z, yrs, which(cls != "seasonal"))
     out[[paste0("survive_", pn, "_share")]] <- share
     out[[paste0("persistence_", pn)]] <- cls
     out[[paste0("survive_", pn, "_trend")]] <- 100 * 10 * sv$ame
@@ -81,7 +87,6 @@ snow_trends <- function(ls, periods = NULL) {
     usable <- trend_usable(cls)
     # years without a lasting snow season (melt-out and onset undefined, snow days still counted):
     # timing trends would rest on the snowy years only, so they are left out where there are any
-    C <- mat("scd")
     absent <- colSums(is.na(S) & !is.na(C)) / pmax(colSums(!is.na(C)), 1)
     out[[paste0("absent_", pn, "_share")]] <- absent
     out[[paste0("trend_flag_", pn)]] <- trend_flag(cls, absent, ls$settings$trends$max_absent %||% 0)
@@ -107,7 +112,7 @@ snow_trends <- function(ls, periods = NULL) {
     msg("%s %d-%d: mean trend melt-out %+.2f, onset %+.2f, snow days %+.2f d/decade", pn, min(yrs), max(yrs),
         wm(paste0("sdd_", pn, "_trend")), wm(paste0("onset_", pn, "_trend")), wm(paste0("scd_", pn, "_trend")))
     tab <- table(cls)
-    if (any(cls != "seasonal"))
+    if (any(cls != "seasonal", na.rm = TRUE))
       msg("  persistence: %s", paste(sprintf("%s %d", names(tab), as.integer(tab)), collapse = ", "))
   }
   utils::write.csv(out, rpath(ls, "pixel_trends.csv"), row.names = FALSE)

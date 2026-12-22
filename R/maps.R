@@ -250,7 +250,9 @@ trend_raster <- function(ls, period = NULL, chunk = 50000L, sen = TRUE) {
   mp <- map_predictors(ls)
   an <- read_annual(ls, if (identical(mc$series, "raw")) "recon" else "combined")
   S_px <- annual_matrix(an[an$hyear %in% yrs, ], "sdd", yrs, mp$pixels$pix)
-  share_px <- colMeans(S_px >= 367, na.rm = TRUE)
+  C_px <- annual_matrix(an[an$hyear %in% yrs, ], "scd", yrs, mp$pixels$pix)
+  # as in snow_trends(): a year without a lasting snow season is a year the snow did not survive
+  share_px <- colSums(S_px >= 367 & !is.na(S_px)) / colSums(!is.na(C_px))
   k <- mp$ok_px & is.finite(share_px)
   share <- rep(NA_real_, terra::ncell(R$sdd))
   share[mp$cells] <- if (any(share_px[k] > 0)) {
@@ -260,7 +262,6 @@ trend_raster <- function(ls, period = NULL, chunk = 50000L, sen = TRUE) {
   share[share < 0.5 / length(yrs)] <- 0                   # less than half a year: seasonal
   # years without a lasting snow season: mapped from the pixels' shares likewise (the annual maps
   # predict a melt-out and onset in every year)
-  C_px <- annual_matrix(an[an$hyear %in% yrs, ], "scd", yrs, mp$pixels$pix)
   absent_px <- colSums(is.na(S_px) & !is.na(C_px)) / pmax(colSums(!is.na(C_px)), 1)
   absent <- rep(NA_real_, terra::ncell(R$sdd))
   ka <- mp$ok_px & is.finite(absent_px)

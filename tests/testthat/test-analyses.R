@@ -15,6 +15,24 @@ test_that("the analyses and the summary run on a synthetic landscape", {
   expect_true(length(daily_years(ls, "model")) >= 20)
   ls <- suppressMessages(snow_trends(ls))
 
+  # a pixel without a lasting snow season in any image year (coastal lowland) while all other pixels
+  # are seasonal: it is seasonal with all years absent (flag 1), not an error
+  fr <- kinos:::rfile(ls, "annual_recon.csv.gz")
+  rc0 <- utils::read.csv(gzfile(fr)); rc <- rc0
+  p1 <- rc$pix[1]; rc$sdd[rc$pix == p1] <- NA; rc$onset[rc$pix == p1] <- NA
+  rc$sdd[rc$sdd >= 367 & !is.na(rc$sdd)] <- 300
+  con <- gzfile(fr, "w"); utils::write.csv(rc, con, row.names = FALSE); close(con)
+  expect_no_error(suppressMessages(snow_trends(ls)))
+  pt <- utils::read.csv(file.path(ls$dir, "results", "pixel_trends.csv"))
+  expect_equal(pt$persistence_recon[pt$pix == p1], "seasonal")
+  expect_equal(pt$survive_recon_share[pt$pix == p1], 0)
+  expect_equal(pt$absent_recon_share[pt$pix == p1], 1)
+  expect_equal(pt$trend_flag_recon[pt$pix == p1], 1)
+  expect_true(is.na(pt$sdd_recon_trend[pt$pix == p1]))
+  expect_false(is.na(pt$scd_recon_trend[pt$pix == p1]))
+  con <- gzfile(fr, "w"); utils::write.csv(rc0, con, row.names = FALSE); close(con)
+  ls <- suppressMessages(snow_trends(ls))
+
   lsn <- suppressMessages(landscape_snow(ls))
   sca <- read.csv(gzfile(file.path(ls$dir, "results", "landscape_sca_daily.csv.gz")))
   expect_equal(min(sca$hyear), 1986); expect_equal(max(sca$hyear), 2006)
