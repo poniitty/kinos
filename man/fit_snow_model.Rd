@@ -4,16 +4,13 @@
 \alias{fit_snow_model}
 \title{Fit the daily snow model and hindcast}
 \usage{
-fit_snow_model(ls)
+fit_snow_model(ls, curves = TRUE)
 }
 \arguments{
-\item{ls}{A landscape after \code{\link[=prepare_observations]{prepare_observations()}} and \code{\link[=prepare_weather]{prepare_weather()}}.
-\strong{Skill.} The out-of-fold predictions are scored against a baseline that knows the pixel's normal
-season but not the weather: its mean snow probability in that calendar month in the training years.
-The skill score \code{1 - Brier / Brier(baseline)} is 0 for no improvement over the normal season and 1 for
-a perfect prediction. \code{results/diagnostics/model_cv.csv} gives it per year block; \code{results/diagnostics/model_skill.csv} per season (onset season:
-the first four months of the hydrological year; melt season: months 7-11) and per melt-timing class of
-the pixels (terciles of the long-term snow-cover duration: early, intermediate, late).}
+\item{ls}{A landscape after \code{\link[=prepare_observations]{prepare_observations()}} and \code{\link[=prepare_weather]{prepare_weather()}}.}
+
+\item{curves}{FALSE: fit the cross-fitted models and write the skill diagnostics (\code{model_cv.csv},
+\code{model_skill.csv}, \code{model_oof.csv.gz}) only, to compare settings quickly; the step is not marked done.}
 }
 \value{
 The landscape, invisibly. In its folder: \code{results/annual_model.csv.gz} (model-only melt-out, onset
@@ -42,4 +39,11 @@ trained on all years, with the climatology and snowpack parameters of all years.
 \code{fold_spread = TRUE} every fold model also predicts every year, and the spread of their annual
 metrics is kept as an uncertainty estimate (\code{results/diagnostics/annual_model_folds.csv.gz}; K times
 the prediction time).
+
+\strong{Skill.} The out-of-fold predictions are scored against a baseline that knows the pixel's normal
+season but not the weather: its mean snow probability in that calendar month in the training years.
+The skill score \code{1 - Brier / Brier(baseline)} is 0 for no improvement over the normal season and 1 for
+a perfect prediction. \code{results/diagnostics/model_cv.csv} gives it per year block; \code{results/diagnostics/model_skill.csv} per season (onset season:
+the first four months of the hydrological year; melt season: months 7-11) and per melt-timing class of
+the pixels (terciles of the long-term snow-cover duration: early, intermediate, late).
 }

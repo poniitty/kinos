@@ -1,5 +1,38 @@
 # kinos (development version)
 
+## Snow loss without warm air, rarely snowy cells, and traceable runs (0.0.0.9001)
+
+* The pixel snowpacks of the daily model (and the two simple snowpack features) can now lose snow below
+  0 °C, by sunshine and dry air: ablation index = positive degree days + exp(T / 4) x (a x SW/100 +
+  b x VPD). a and b are chosen per landscape by `prepare_weather()` (grids
+  `weather$ablation_sw_grid`, `ablation_vpd_grid`, on `ablation_pixels` sampled pixels); a = b = 0
+  (degree days alone, as before) unless another pair improves the calibrated snowpacks by more than
+  `ablation_min_gain`. At high tropical summits, where the air is below 0 °C on nearly every day, the
+  old snowpacks never emptied: on Kilimanjaro (10 km around Kibo) the Brier score of the calibrated
+  snowpacks fell from 0.55 to 0.16 and the out-of-fold skill of the model rose from 0.085 to 0.092
+  (from 0.04 to 0.09 at 4800-5100 m). Elsewhere: Kilpisjarvi and Andoya keep degree days alone (skill
+  0.551 -> 0.554 and 0.548 -> 0.554 with the new features), Adventdalen takes some sunshine loss
+  (0.390 -> 0.417).
+* New weather features: memories of shortwave radiation (`sw_m5`, `sw_m20`), of the ablation index
+  (`abl_m5`, `abl_m20`, when it differs from the degree days) and of the vapour pressure deficit
+  (`vpd_m5`, `vpd_m20`); `humidity = "auto"` (new default) uses the dewpoint features when the weather
+  has the dewpoint.
+* The pixel accumulation multipliers now reach 0.02 (`bucket_m_grid`, before 0.2), for weather with far
+  too much precipitation (ERA5-Land gives about 3700 mm a year around Kibo).
+* `pixels$rare_snow_min_days` (1): cells where snowman has no snow-cover duration (snow too rare for its
+  fit) are kept with its raw duration (`scd_raw`) where snow was seen on at least that many days a
+  year. On Kilimanjaro this adds the zone between about 4000 and 4800 m.
+* `fit_snow_model(curves = FALSE)` fits and writes the skill only, to compare settings quickly;
+  `results/diagnostics/model_oof.csv.gz` keeps every observation's out-of-fold prediction.
+* `run_kinos()` reads the observations again (and runs all later steps) when `scenes.rds` holds scenes
+  that failed with an error, when the geolocation check is newer than the observations, or after it
+  reruns the geolocation check.
+* Every step in `kinos.rds` records the kinos version and git commit that made it (`kinos_build()`),
+  and `run_kinos()` prints them: an R session that still runs an older kinos after an install shows.
+* Landscapes made before this version keep their stored settings, so these changes apply to them only
+  after their weather settings are updated: new `update_settings()` (see README, "Updating the settings
+  of a landscape").
+
 ## Snow-season wind, terrain predictors and GAM driver analysis (replaces change_controls())
 
 * `get_weather()` also downloads the ERA5-Land 10 m wind. For a landscape that already has weather,

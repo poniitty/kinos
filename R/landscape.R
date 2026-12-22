@@ -140,7 +140,7 @@ rfile <- function(ls, ..., old = NULL) {
 
 # Record a finished step
 mark_done <- function(ls, step, ...) {
-  ls$steps[[step]] <- c(list(time = Sys.time()), list(...))
+  ls$steps[[step]] <- c(list(time = Sys.time(), kinos = kinos_build()), list(...))
   save_landscape(ls)
 }
 
@@ -160,4 +160,13 @@ read_aoi <- function(aoi, crs = NULL) {
   aoi <- sf::st_as_sf(sf::st_union(sf::st_geometry(aoi)))
   if (!is.null(crs)) aoi <- sf::st_transform(aoi, sf::st_crs(crs))
   aoi
+}
+
+# Installed kinos version and, when installed from GitHub (remotes, pak), its commit: which code made a
+# step, recorded in each step of the landscape
+kinos_build <- function() {
+  d <- tryCatch(utils::packageDescription("kinos"), error = function(e) NULL)
+  if (!is.list(d)) return(NA_character_)
+  sha <- d$RemoteSha %||% d$GithubSHA1
+  paste0(d$Version, if (!is.null(sha)) paste0(" (", substr(sha, 1, 7), ")"))
 }

@@ -20,10 +20,15 @@ test_that("humidity features and the wet-bulb phase split", {
   d <- data.frame(date = seq(as.Date("2020-01-01"), by = "day", length.out = 400),
                   T = rep(c(-5, 2, 8), length.out = 400), P = 2, SW = 100, Td = rep(c(-8, -2, 4), length.out = 400))
   sw <- kinos_defaults()$weather
-  W0 <- make_weather(d, c(500, 700), 600, 69, sw)
+  W0 <- make_weather(d, c(500, 700), 600, 69, utils::modifyList(sw, list(humidity = FALSE)))
   expect_false("Td_d1" %in% names(W0$band))
   W1 <- make_weather(d, c(500, 700), 600, 69, utils::modifyList(sw, list(humidity = TRUE)))
-  expect_true(all(c("Td_d1", "dpdd_m5", "dpdd_m20", "vpd_d1") %in% names(W1$band)))
+  expect_true(all(c("Td_d1", "dpdd_m5", "dpdd_m20", "vpd_d1", "vpd_m5", "vpd_m20") %in% names(W1$band)))
+  # "auto" (the default): with the dewpoint as TRUE, without it no humidity features and no error
+  expect_identical(names(make_weather(d, c(500, 700), 600, 69, sw)$band), names(W1$band))
+  Wa <- make_weather(d[, c("date", "T", "P", "SW")], c(500, 700), 600, 69, sw)
+  expect_false("Td_d1" %in% names(Wa$band))
+  expect_true(all(c("sw_m5", "sw_m20") %in% names(Wa$common)))
   expect_true(all(W1$band$Td_d1 <= W1$raw$T + 1e-9))
   Ww <- make_weather(d, c(500, 700), 600, 69, utils::modifyList(sw, list(phase = "wetbulb")))
   # with dry air (dewpoint below the air temperature) more of the precipitation falls as snow

@@ -214,6 +214,16 @@ landscape_layers <- function(ls, buffer_px = ls$settings$pixels$esalc_buffer_px,
   V$cell <- seq_len(terra::ncell(stack))
   rc <- terra::rowColFromCell(stack, V$cell); V$row <- rc[, 1]; V$col <- rc[, 2]
   xy <- terra::xyFromCell(stack, V$cell); V$x <- xy[, 1]; V$y <- xy[, 2]
+  # cells where snow is rare: snowman leaves their snow-cover duration out (too few snowy observations for
+  # its fit); with rare_snow_min_days they are kept, with the raw duration (scd_raw), where snow was seen
+  # on at least that many days a year
+  rs <- ls$settings$pixels$rare_snow_min_days
+  if (!is.null(rs) && "scd_raw" %in% names(sv)) {
+    raw <- terra::values(sv$scd_raw, mat = FALSE)
+    add <- is.na(V$scd) & !is.na(V$elev) & !is.na(raw) & raw >= rs
+    V$scd[add] <- raw[add]
+    if (any(add) && isTRUE(recompute_treeline)) msg("Rarely snowy cells (snowman's scd missing, snow seen on >= %g days a year): %d added", rs, sum(add))
+  }
 
   # land-cover classes left out: the forest (unless the treeline or no mask is asked for), water (unless
   # water_mask = FALSE) and the further classes of esalc_exclude; older settings give them all there

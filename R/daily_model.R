@@ -20,7 +20,6 @@
 #' metrics is kept as an uncertainty estimate (`results/diagnostics/annual_model_folds.csv.gz`; K times
 #' the prediction time).
 #'
-#' @param ls A landscape after [prepare_observations()] and [prepare_weather()].
 #' **Skill.** The out-of-fold predictions are scored against a baseline that knows the pixel's normal
 #' season but not the weather: its mean snow probability in that calendar month in the training years.
 #' The skill score `1 - Brier / Brier(baseline)` is 0 for no improvement over the normal season and 1 for
@@ -28,12 +27,15 @@
 #' the first four months of the hydrological year; melt season: months 7-11) and per melt-timing class of
 #' the pixels (terciles of the long-term snow-cover duration: early, intermediate, late).
 #'
+#' @param ls A landscape after [prepare_observations()] and [prepare_weather()].
+#' @param curves FALSE: fit the cross-fitted models and write the skill diagnostics (`model_cv.csv`,
+#'   `model_skill.csv`, `model_oof.csv.gz`) only, to compare settings quickly; the step is not marked done.
 #' @return The landscape, invisibly. In its folder: `results/annual_model.csv.gz` (model-only melt-out, onset
 #'   and snow-day sum per pixel and year, out-of-fold, all hindcast years), `curves/` (model curves of the years with
 #'   observations, for [reconstruct_snow()]), `model/` (the models and what a projection with other weather
 #'   needs) and the skill tables above.
 #' @export
-fit_snow_model <- function(ls) {
+fit_snow_model <- function(ls, curves = TRUE) {
   check_landscape(ls)
   if (!requireNamespace("lightgbm", quietly = TRUE)) stop("fit_snow_model() needs the lightgbm package")
   s <- ls$settings; sm <- s$model; sw <- s$weather
@@ -42,6 +44,8 @@ fit_snow_model <- function(ls) {
   pixels <- read_pixels(ls)
   obs <- readRDS(lpath(ls, "obs.rds"))
   W <- readRDS(lpath(ls, "features.rds"))
+  if (!is.null(W$weather_settings)) sw <- W$weather_settings      # with the chosen ablation parameters
+  abl <- W$raw$abl %||% W$raw$pdd
   removed <- removed_scenes(ls)
   if (length(removed)) obs <- obs[!obs$scene %in% removed, ]
   n_pix <- nrow(pixels)
@@ -61,10 +65,10 @@ fit_snow_model <- function(ls) {
   start <- match(hydro_start(min(years) - 1L, ssn$start), W$dates)
   if (is.na(start)) start <- 1L
   msg("Pixel snowpacks: %d parameter pairs", length(sw$bucket_m_grid) * length(sw$bucket_f_grid))
-  BB <- bucket_errors(W$raw$snowf, W$raw$pdd, pixels$band, obs, sw$bucket_m_grid, sw$bucket_f_grid, start, nY)
+  BB <- bucket_errors(W$raw$snowf, abl, pixels$band, obs, sw$bucket_m_grid, sw$bucket_f_grid, start, nY)
   bucket_for <- function(yy) {          # parameters from the years yy, and the snowpack series
     par <- bucket_choose(BB, yy, n_pix)
-    list(par = par, pb = pixel_bucket(W$raw$snowf, W$raw$pdd, pixels$band, par$m, par$f))
+    list(par = par, pb = pixel_bucket(W$raw$snowf, abl, pixels$band, par$m, par$f))
   }
 
   # ---- features
@@ -110,7 +114,7 @@ fit_snow_model <- function(ls) {
   oof_p <- rep(NA_real_, nrow(obs)); oof_p0 <- oof_p
   for (f in seq_len(K)) {
     te <- which(obs$fold == f)
-    bk <- list(pb = pixel_bucket(W$raw$snowf, W$raw$pdd, pixels$band, fold_bk[[f]]$m, fold_bk[[f]]$f))
+    bk <- list(pb = pixel_bucket(W$raw$snowf, abl, pixels$band, fold_bk[[f]]$m, fold_bk[[f]]$f))
     Xte <- as.matrix(fold_X(bk, fold_clim[[f]])[te, , drop = FALSE])
     oof_p[te] <- stats::plogis(stats::predict(fold_models[[f]], Xte, num_iteration = n_rounds, type = "raw") + obs$off[te])
     oof_p0[te] <- Xte[cbind(seq_along(te), match(sprintf("clim_%02d", obs$month[te]), colnames(Xte)))]
@@ -121,6 +125,9 @@ fit_snow_model <- function(ls) {
   all$fold <- NA_integer_; all$years <- "all"
   cv <- rbind(cv, all)[, c("fold", "years", "n", "brier", "brier_base", "skill", "accuracy")]
   utils::write.csv(cv, rpath(ls, "diagnostics", "model_cv.csv"), row.names = FALSE)
+  # every observation's out-of-fold prediction and baseline, for checks by pixel, elevation or date
+  write_csv_gz(data.frame(pix = pixels$pix[obs$pix], date = obs$date, fold = obs$fold, y = obs$y, w = obs$w,
+                          p = round(oof_p, 4), p_base = round(oof_p0, 4)), rpath(ls, "diagnostics", "model_oof.csv.gz"))
   # by season and by melt timing of the pixels (terciles of the long-term snow-cover duration)
   hm <- (obs$month - ssn$start) %% 12L + 1L
   season <- ifelse(hm <= 4, "onset season", ifelse(hm >= 7 & hm <= 11, "melt season", "other"))
@@ -135,6 +142,7 @@ fit_snow_model <- function(ls) {
       all$skill, all$accuracy)
   ms <- sk[sk$season == "melt season" & sk$melt_timing != "all", ]
   if (nrow(ms)) msg("  melt season, skill score: %s", paste(sprintf("%s %.2f", ms$melt_timing, ms$skill), collapse = ", "))
+  if (!curves) return(invisible(ls))     # skill only: no full model, no curves, the step is not marked done
 
   # ---- full model: all years
   bk_full <- bucket_for(seq_len(nY))
@@ -159,7 +167,7 @@ fit_snow_model <- function(ls) {
                                    seasonal = ssn$regime != "aseasonal")
   ann <- list(); spread <- list()
   for (f in seq_len(K)) {
-    pb <- pixel_bucket(W$raw$snowf, W$raw$pdd, pixels$band, fold_bk[[f]]$m, fold_bk[[f]]$f)
+    pb <- pixel_bucket(W$raw$snowf, abl, pixels$band, fold_bk[[f]]$m, fold_bk[[f]]$f)
     own <- years[fold_of_year == f]
     yy <- if (isTRUE(sm$fold_spread)) hy else own
     for (y in yy) {
@@ -195,7 +203,8 @@ lean_booster <- function(m) {
 }
 
 # ---- pixel-calibrated degree-day snowpack -------------------------------------------------------------
-#   swe_i(t) = max(0, swe_i(t-1) + m_i * snowfall(t, band_i) - f_i * PDD(t, band_i))
+#   swe_i(t) = max(0, swe_i(t-1) + m_i * snowfall(t, band_i) - f_i * A(t, band_i))
+# A: the ablation index (positive degree days, plus sunshine and dry air where chosen: ablation_index())
 # m_i (accumulation: drift-fed snowbeds > 1, scoured ridges < 1) and f_i (melt factor) are chosen per
 # pixel from a grid so that 1 - exp(-swe / 10) best matches the pixel's snow labels (weighted Brier score)
 pixel_bucket <- function(snowf, pdd, band, m, f) {

@@ -36,6 +36,38 @@ kinos_settings <- function(...) {
   s
 }
 
+#' Bring settings of an existing landscape to the current defaults
+#'
+#' A landscape keeps the settings it was made with, so new defaults of a newer kinos (new settings, or
+#' changed values) do not reach it by themselves. This replaces the settings of the groups given by the
+#' current defaults, keeping the settings named in `keep` (and any other group as it is), and saves
+#' the landscape. Rerun the steps that use the group afterwards.
+#'
+#' @param ls A landscape.
+#' @param groups Setting groups to renew (e.g. `"weather"`, `"pixels"`, `"model"`).
+#' @param keep Settings to keep as they are, by name (in any of the groups), e.g. the weather source.
+#' @return The landscape, invisibly, with the changes printed.
+#' @examples
+#' \dontrun{
+#' ls <- update_settings(ls, "weather", keep = c("source", "dir", "vars"))
+#' run_kinos(ls, redo = c("features", "model", "reconstruction", "trends", "maps", "model_daily", "summary"))
+#' }
+#' @export
+update_settings <- function(ls, groups = "weather", keep = c("source", "dir", "vars")) {
+  check_landscape(ls)
+  def <- kinos_defaults()
+  for (g in groups) {
+    if (!g %in% names(def)) stop("Unknown setting group: ", g)
+    old <- ls$settings[[g]] %||% list(); new <- def[[g]]
+    for (k in intersect(keep, names(old))) new[k] <- list(old[[k]])
+    ch <- union(setdiff(names(new), names(old)), names(new)[vapply(names(new), function(k) !identical(new[[k]], old[[k]]), logical(1))])
+    msg("%s: settings %s: %s", ls$site_name, g, if (length(ch)) paste(ch, collapse = ", ") else "no change")
+    ls$settings[[g]] <- new
+  }
+  save_landscape(ls)
+  invisible(ls)
+}
+
 #' @export
 print.kinos_settings <- function(x, ...) {
   cat("kinos settings\n")
@@ -83,6 +115,7 @@ kinos_defaults <- function() list(
     esalc_buffer_classes = NULL,  # classes buffered (NULL = all excluded classes)
     glacier_polygons = NULL,      # optional glacier outlines (file or sf); else the land-cover class
     glacier_buffer_m = 150,       # also exclude this far from an outline
+    rare_snow_min_days = 1,       # keep cells without snowman's scd (snow too rare for its fit) where snow was seen on this many days a year (scd_raw); NULL: leave them out
     # the elevational treeline of forest_mask = "treeline" (find_treeline())
     treeline = list(mask = FALSE,         # (older setting; same as forest_mask = "treeline")
                     level = 0.5,          # line where the forest share falls to this fraction of the lowland share
@@ -129,14 +162,20 @@ kinos_defaults <- function() list(
     band_m = 25,                  # elevation band width (m)
     rain_snow_T = 1.0,            # degC, 50 % snow
     rain_snow_width = 0.6,        # degC, sharpness of the rain-snow transition
-    memory_tau = list(snow = c(5, 20, 60, 180), pdd = c(5, 20, 60, 120), radpdd = 20, rain = 10),
+    memory_tau = list(snow = c(5, 20, 60, 180), pdd = c(5, 20, 60, 120), radpdd = 20, rain = 10,
+                      abl = c(5, 20), sw = c(5, 20), vpd = c(5, 20)),
     bucket_ddf = c(2.5, 5),       # mm/degC/day, two simple degree-day snowpacks per band
-    bucket_m_grid = exp(seq(log(0.2), log(5), length.out = 21)),   # pixel accumulation multipliers tried
+    bucket_m_grid = exp(seq(log(0.02), log(5), length.out = 31)),  # pixel accumulation multipliers tried
     bucket_f_grid = c(0.5, 0.8, 1, 1.5, 2.5, 3.5, 5, 7),          # pixel melt factors tried (mm/degC/day)
     spinup_days = 240,            # weather before the first hydrological year (memories, snowpacks)
     dewpoint = TRUE,              # download the 2 m dewpoint (Td) and keep the daily vapour pressure deficit (VPD)
     wind = TRUE,                  # download the 10 m wind (U, V, speed WS, drift potential DU, DV): wind_climate(), wind shelter
-    humidity = FALSE,             # humidity in the daily model: dewpoint and positive-dewpoint memories (needs Td)
+    humidity = "auto",            # humidity in the daily model (dewpoint, dryness, positive-dewpoint memories): TRUE, FALSE or "auto" (when Td is there)
+    ablation_sw_grid = c(0, 0.5, 1, 2, 4, 8),   # snow loss by sunshine (per 100 W/m2), chosen per landscape (choose_ablation)
+    ablation_vpd_grid = c(0, 5),                # snow loss by dry air (per kPa of vapour pressure deficit)
+    ablation_T_scale = 4,         # degC: below 0 degC that loss fades as exp(T / ablation_T_scale)
+    ablation_min_gain = 0.01,     # relative Brier gain needed to use it rather than degree days alone
+    ablation_pixels = 200,        # pixels sampled to choose it
     dewpoint_lapse = -0.002,      # degC per m, dewpoint change with elevation
     phase = "air",                # rain-snow split by "air" temperature or by an approximate "wetbulb" temperature (needs Td)
     dew_tau = c(5, 20)            # memories (days) of positive dewpoint degree days (condensation on snow)

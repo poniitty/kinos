@@ -175,9 +175,31 @@ compare snow days between such landscapes.
 
 The weather includes the 2 m dewpoint by default (`dewpoint = TRUE`), and `weather/daily.csv.gz`
 carries the daily dewpoint and vapour pressure deficit (`sat_vp()`, `vpd()`). The daily model can
-use it: `kinos_settings(humidity = TRUE)` adds dewpoint memories, and `phase = "wetbulb"` splits
-rain and snow by an approximate wet-bulb temperature. Both are off by default until tested; compare
-`results/diagnostics/model_cv.csv` with and without.
+use it: with `humidity = "auto"` (the default) the dewpoint memories and the vapour pressure deficit
+are features whenever the weather has the dewpoint; `phase = "wetbulb"` splits rain and snow by an
+approximate wet-bulb temperature (off by default). Compare `results/diagnostics/model_cv.csv` with
+and without.
+
+## Snow loss without warm air
+
+The pixel snowpacks melt by degree days and, where it helps, also by sunshine and dry air below 0 °C
+(`prepare_weather()` chooses how much per landscape; the choice is printed and kept in
+`features.rds`). This matters at high tropical summits, where the air is below freezing on nearly
+every day but snow still disappears within days; elsewhere degree days alone are usually kept.
+
+## Updating the settings of a landscape
+
+A landscape keeps the settings it was made with. To use new defaults of a group (here the weather
+settings of the daily model) in an existing landscape, keeping its own source and other choices:
+
+```r
+ls <- update_settings(ls, "weather", keep = c("source", "dir", "vars"))   # prints what changed
+run_kinos(ls, redo = c("features", "model", "reconstruction", "trends", "maps", "model_daily", "summary"))
+```
+
+For the rarely snowy cells, renew the pixel settings too (`update_settings(ls, c("weather", "pixels"))`,
+keeping your own `n_random` with `keep`); that resamples the pixels, so rerun from `sample_pixels()`
+(`redo = TRUE`).
 
 ## Conventions
 

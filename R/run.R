@@ -17,11 +17,29 @@
 #' @export
 run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, summary_map = FALSE) {
   check_landscape(ls)
+  msg("%s: kinos %s", ls$site_name, kinos_build())
+  # observations read by a kinos version in which scenes failed with an error (such as the lost
+  # shoreline-splash helper on parallel workers in earlier versions): read them again, and everything after them
+  if (!isTRUE(redo) && !is.null(ls$steps$observations) && file.exists(lpath(ls, "scenes.rds"))) {
+    sc <- readRDS(lpath(ls, "scenes.rds"))
+    n_err <- if (is.null(sc$reason)) 0L else sum(grepl("^error", sc$reason))
+    geo <- lpath(ls, "geolocation.csv")
+    newer_geo <- file.exists(geo) && file.mtime(geo) > file.mtime(lpath(ls, "scenes.rds"))
+    if (n_err > 0 || newer_geo) {
+      msg("%s: %s: prepare_observations() and the later steps again", ls$site_name,
+          if (n_err > 0) sprintf("%d scene(s) failed with an error when the observations were read", n_err) else
+            "the geolocation check is newer than the observations")
+      redo <- union(redo, c("observations", "model", "reconstruction", "trends", "maps", "model_daily", "summary"))
+    }
+  }
   todo <- function(step) isTRUE(redo) || step %in% redo || is.null(ls$steps[[step]])
   if (ls$sensor == "landsat" && todo("geolocation")) {
     imgs <- file.exists(file.path(ls$site_dir, "imagery", basename(list.files(file.path(ls$site_dir, "classifications"), "\\.tif$"))))
-    if (length(imgs) && all(imgs)) ls <- check_geolocation(ls, redo = TRUE) else
-      warning("Raw images missing: geolocation check skipped", call. = FALSE)
+    if (length(imgs) && all(imgs)) {
+      ls <- check_geolocation(ls, redo = TRUE)
+      # the observations depend on the check: read them again, and everything after them
+      if (!isTRUE(redo)) redo <- union(redo, c("observations", "model", "reconstruction", "trends", "maps", "model_daily", "summary"))
+    } else warning("Raw images missing: geolocation check skipped", call. = FALSE)
   }
   if (todo("pixels")) ls <- sample_pixels(ls)
   if (todo("observations")) ls <- prepare_observations(ls)

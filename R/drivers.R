@@ -32,7 +32,7 @@ model_rerun <- function(ls, kit, daily, years = NULL) {
   sw <- kit$weather_settings; hs <- kit$hydro_start_month
   W <- make_weather(daily, kit$bands, kit$z_ref, kit$lat, sw)
   px <- kit$pixels
-  pb <- pixel_bucket(W$raw$snowf, W$raw$pdd, px$band, kit$bucket_full$m, kit$bucket_full$f)
+  pb <- pixel_bucket(W$raw$snowf, W$raw$abl %||% W$raw$pdd, px$band, kit$bucket_full$m, kit$bucket_full$f)
   hy <- hindcast_years(daily$date, hs, sw$spinup_days)
   years <- years %||% seq(hy[1], hy[2])
   years <- years[years >= hy[1] & years <= hy[2]]

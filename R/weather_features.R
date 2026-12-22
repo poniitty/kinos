@@ -41,8 +41,11 @@ prepare_weather <- function(ls) {
   if (hydro_start(y2 + 1L, hs) - 1 > max(d$date)) y2 <- y2 - 1L
   if (y2 < y1) stop("The weather series is too short")
   d <- d[d$date >= hydro_start(y1, hs) - sw$spinup_days & d$date <= hydro_start(y2 + 1L, hs) - 1, ]
+  sel <- choose_ablation(ls, d, info, z_ref, sw)
+  sw$ablation_sw <- sel$a; sw$ablation_vpd <- sel$b
   W <- make_weather(d, info$z_bands, z_ref, info$lat, sw)
   W$z_ref <- z_ref; W$daily <- d; W$lat <- info$lat; W$years <- c(y1, y2); W$hydro_start_month <- hs
+  W$weather_settings <- sw; W$ablation <- sel$table
   saveRDS(W, lpath(ls, "features.rds"), compress = FALSE)
   msg("%s: weather features %s to %s (%d bands, reference elevation %.0f m); hindcast years %d-%d",
       ls$site_name, min(d$date), max(d$date), length(info$z_bands), z_ref, y1, y2)
@@ -87,6 +90,41 @@ degree_day_bucket <- function(snowf, pdd, ddf) {
 # weather-memory features on elevation bands; d: data.frame(date, T, P, SW) at elevation z_ref
 make_weather <- function(d, z_bands, z_ref, lat, sw) {
   nd <- nrow(d); nb <- length(z_bands)
+  r <- band_raw(d, z_bands, z_ref, sw)
+  Tb <- r$T; Tdb <- r$Td; snowf <- r$snowf; pdd <- r$pdd
+  hum_on <- humidity_on(sw, !is.null(Tdb))
+  rain  <- matrix(d$P, nd, nb) - snowf
+  abl <- ablation_index(Tb, pdd, d$SW, r$vpd, sw)
+  radpdd <- pdd * matrix(d$SW, nd, nb) / 100
+  band <- list()
+  mt <- sw$memory_tau
+  for (tau in mt$snow)   band[[paste0("snow_m", tau)]]   <- ema_sum(snowf, tau)
+  for (tau in mt$pdd)    band[[paste0("pdd_m", tau)]]    <- ema_sum(pdd, tau)
+  for (tau in mt$radpdd) band[[paste0("radpdd_m", tau)]] <- ema_sum(radpdd, tau)
+  for (tau in mt$rain)   band[[paste0("rain_m", tau)]]   <- ema_sum(rain, tau)
+  for (k in seq_along(sw$bucket_ddf)) band[[paste0("bucket", k)]] <- degree_day_bucket(snowf, abl, sw$bucket_ddf[k])
+  if (!identical(abl, pdd)) for (tau in mt$abl %||% integer(0)) band[[paste0("abl_m", tau)]] <- ema_sum(abl, tau)
+  band$T_d1    <- Tb
+  band$T_m3    <- roll_sum_past(Tb, 3) / 3
+  band$snow_d3 <- roll_sum_past(snowf, 3)
+  if (hum_on) {
+    band$Td_d1 <- Tdb
+    dpdd <- pmax(Tdb, 0)                 # positive dewpoint: vapour condenses on the snow and melts it
+    for (tau in sw$dew_tau %||% c(5, 20)) band[[paste0("dpdd_m", tau)]] <- ema_sum(dpdd, tau)
+    band$vpd_d1 <- r$vpd
+    for (tau in mt$vpd %||% integer(0)) band[[paste0("vpd_m", tau)]] <- ema_sum(r$vpd, tau) / tau
+  }
+  doy <- as.integer(format(d$date, "%j"))
+  common <- data.frame(sun_elev = noon_elevation(lat, doy), day_len = day_length(lat, doy),
+                       doy_sin = sin(2 * pi * doy / 365.25), doy_cos = cos(2 * pi * doy / 365.25))
+  for (tau in mt$sw %||% integer(0)) common[[paste0("sw_m", tau)]] <- as.numeric(ema_sum(d$SW, tau)) / tau
+  list(dates = d$date, bands = z_bands, band = band, common = common,
+       raw = list(T = Tb, snowf = snowf, rain = rain, pdd = pdd, abl = abl, Td = Tdb))
+}
+
+# band temperature, dewpoint, vapour pressure deficit, snowfall and positive degree days
+band_raw <- function(d, z_bands, z_ref, sw) {
+  nd <- nrow(d); nb <- length(z_bands)
   Tb <- matrix(d$T, nd, nb) + matrix(sw$lapse_rate * (z_bands - z_ref), nd, nb, byrow = TRUE)
   P  <- matrix(d$P, nd, nb)
   has_td <- !is.null(d$Td) && all(is.finite(d$Td))
@@ -96,29 +134,59 @@ make_weather <- function(d, z_bands, z_ref, lat, sw) {
   # phase by air temperature, or by an approximate wet-bulb temperature (one third of the way from the
   # air temperature to the dewpoint): in dry air snow falls at higher air temperatures
   Tph <- if (identical(sw$phase, "wetbulb")) Tb - (Tb - Tdb) / 3 else Tb
-  snowf <- P * stats::plogis((sw$rain_snow_T - Tph) / sw$rain_snow_width)
-  rain  <- P - snowf
-  pdd   <- pmax(Tb, 0)
-  radpdd <- pdd * matrix(d$SW, nd, nb) / 100
-  band <- list()
-  mt <- sw$memory_tau
-  for (tau in mt$snow)   band[[paste0("snow_m", tau)]]   <- ema_sum(snowf, tau)
-  for (tau in mt$pdd)    band[[paste0("pdd_m", tau)]]    <- ema_sum(pdd, tau)
-  for (tau in mt$radpdd) band[[paste0("radpdd_m", tau)]] <- ema_sum(radpdd, tau)
-  for (tau in mt$rain)   band[[paste0("rain_m", tau)]]   <- ema_sum(rain, tau)
-  for (k in seq_along(sw$bucket_ddf)) band[[paste0("bucket", k)]] <- degree_day_bucket(snowf, pdd, sw$bucket_ddf[k])
-  band$T_d1    <- Tb
-  band$T_m3    <- roll_sum_past(Tb, 3) / 3
-  band$snow_d3 <- roll_sum_past(snowf, 3)
-  if (isTRUE(sw$humidity)) {
-    band$Td_d1 <- Tdb
-    dpdd <- pmax(Tdb, 0)                 # positive dewpoint: vapour condenses on the snow and melts it
-    for (tau in sw$dew_tau %||% c(5, 20)) band[[paste0("dpdd_m", tau)]] <- ema_sum(dpdd, tau)
-    band$vpd_d1 <- vpd(Tb, Tdb)
-  }
-  doy <- as.integer(format(d$date, "%j"))
-  common <- data.frame(sun_elev = noon_elevation(lat, doy), day_len = day_length(lat, doy),
-                       doy_sin = sin(2 * pi * doy / 365.25), doy_cos = cos(2 * pi * doy / 365.25))
-  list(dates = d$date, bands = z_bands, band = band, common = common,
-       raw = list(T = Tb, snowf = snowf, rain = rain, pdd = pdd, Td = Tdb))
+  list(T = Tb, Td = Tdb, vpd = if (has_td) vpd(Tb, Tdb) else NULL,
+       snowf = P * stats::plogis((sw$rain_snow_T - Tph) / sw$rain_snow_width), pdd = pmax(Tb, 0))
+}
+
+humidity_on <- function(sw, has_td) isTRUE(sw$humidity) || (identical(sw$humidity, "auto") && has_td)
+
+# Daily ablation index of the snowpacks (degree-day units): positive degree days, plus snow loss that
+# does not need warm air, from sunshine (a per 100 W/m2 of daily mean shortwave) and dry air (b per kPa
+# of vapour pressure deficit: sublimation). Below 0 degC that part fades as exp(T / ablation_T_scale), so
+# that in polar winter it is close to zero, while at high tropical summits (air just below 0 degC all
+# year) sunshine and dry air remove snow. a = b = 0: positive degree days alone.
+ablation_index <- function(Tb, pdd, SW, VPD, sw) {
+  a <- sw[["ablation_sw", exact = TRUE]] %||% 0                 # [[ ]]: no partial match to the *_grid settings
+  b <- if (is.null(VPD)) 0 else sw[["ablation_vpd", exact = TRUE]] %||% 0
+  if (a == 0 && b == 0) return(pdd)
+  g <- exp(pmin(Tb, 0) / (sw$ablation_T_scale %||% 4))
+  e <- a * matrix(SW, nrow(Tb), ncol(Tb)) / 100
+  if (b != 0) e <- e + b * VPD
+  pdd + g * e
+}
+
+# Landscape ablation parameters (a, b of ablation_index()) from a grid: for each pair the pixel snowpacks
+# of a random sample of pixels are calibrated as in fit_snow_model() (best accumulation multiplier and
+# melt factor per pixel, all years) and the pair with the lowest weighted Brier score at the
+# observations is kept; a = b = 0 unless another pair improves the score by more than
+# ablation_min_gain (relative).
+choose_ablation <- function(ls, d, info, z_ref, sw) {
+  ga <- sw$ablation_sw_grid %||% 0
+  has_td <- !is.null(d$Td) && all(is.finite(d$Td))
+  gb <- if (has_td) sw$ablation_vpd_grid %||% 0 else 0
+  if (length(ga) * length(gb) <= 1) return(list(a = ga[1], b = gb[1], table = NULL))
+  px <- read_pixels(ls); obs <- readRDS(lpath(ls, "obs.rds"))
+  removed <- removed_scenes(ls); if (length(removed)) obs <- obs[!obs$scene %in% removed, ]
+  set.seed(ls$settings$seed %||% 1)
+  k <- sort(sample(nrow(px), min(nrow(px), sw$ablation_pixels %||% 400)))
+  o <- obs[obs$pix %in% k & obs$date %in% d$date, ]
+  o$pix <- match(o$pix, k); o$day <- match(o$date, d$date)
+  years <- sort(unique(o$hyear)); o$yi <- match(o$hyear, years)
+  r <- band_raw(d, info$z_bands, z_ref, sw)
+  band <- px$band[k]; n <- length(k)
+  mg <- sw$bucket_m_grid[seq(1, length(sw$bucket_m_grid), by = 2)]
+  grid <- expand.grid(a = ga, b = gb)
+  grid$brier <- vapply(seq_len(nrow(grid)), function(i) {
+    abl <- ablation_index(r$T, r$pdd, d$SW, r$vpd, utils::modifyList(sw, list(ablation_sw = grid$a[i], ablation_vpd = grid$b[i])))
+    BB <- bucket_errors(r$snowf, abl, band, o, mg, sw$bucket_f_grid, 1L, length(years))
+    E <- rowsum(BB$E, ((seq_len(nrow(BB$E)) - 1L) %% n) + 1L)
+    sum(apply(E, 1, min)) / sum(o$w)
+  }, numeric(1))
+  b0 <- grid$brier[grid$a == 0 & grid$b == 0]
+  best <- which.min(grid$brier)
+  if (!length(b0) || grid$brier[best] < b0 * (1 - (sw$ablation_min_gain %||% 0.01))) pick <- best else
+    pick <- which(grid$a == 0 & grid$b == 0)
+  msg("Snow loss without warm air: sunshine %.2f, dry air %.1f (Brier of the calibrated snowpacks %.4f; degree days alone %.4f; %d pixels)",
+      grid$a[pick], grid$b[pick], grid$brier[pick], b0 %||% NA_real_, n)
+  list(a = grid$a[pick], b = grid$b[pick], table = grid)
 }
