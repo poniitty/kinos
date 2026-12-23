@@ -41,7 +41,12 @@ kinos_summary <- function(ls) {
   add("landscape", "n_pixels", nrow(px), "", description = "sampled pixels")
   add("landscape", "hydro_year_start_month", ssn$start, "month", description = paste("season regime:", ssn$regime))
   sc <- if (file.exists(lpath(ls, "scenes.rds"))) readRDS(lpath(ls, "scenes.rds")) else NULL
-  if (!is.null(sc)) add("landscape", "n_scenes", sum(sc$keep), "", description = "images used")
+  if (!is.null(sc)) {
+    add("landscape", "n_scenes", sum(sc$keep), "", description = "images used")
+    add("landscape", "n_scenes_classified", nrow(sc), "", description = "images classified by snowman (used or left out by kinos)")
+    rm <- removed_scenes(ls)
+    add("landscape", "n_scenes_removed_qc", length(rm), "", description = "used images later removed by the scene QC of the reconstruction")
+  }
   fcv <- rfile(ls, "diagnostics", "model_cv.csv", old = file.path("model", "cv.csv"))
   cv <- if (file.exists(fcv)) read_csv_any(fcv) else NULL
   if (!is.null(cv)) {

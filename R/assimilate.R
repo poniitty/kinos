@@ -160,8 +160,10 @@ reconstruct_snow <- function(ls) {
         removed <- merge(removed, scenes[, c("scene", "file", "date")], by = "scene", all.x = TRUE)
         fr <- rfile(ls, "diagnostics", "scenes_removed.csv", old = "scenes_removed.csv")
         prev <- if (file.exists(fr)) read_csv_any(fr) else NULL
-        utils::write.csv(rbind(prev[, intersect(names(prev), names(removed)), drop = FALSE], removed),
-                         rpath(ls, "diagnostics", "scenes_removed.csv"), row.names = FALSE)
+        allr <- rbind(prev[, intersect(names(prev), names(removed)), drop = FALSE], removed)
+        # a rerun of the reconstruction finds the same scenes again: keep each scene once (latest row)
+        allr <- allr[!duplicated(allr$scene, fromLast = TRUE), , drop = FALSE]
+        utils::write.csv(allr, rpath(ls, "diagnostics", "scenes_removed.csv"), row.names = FALSE)
         for (y in unique(removed$hyear)) res[[as.character(y)]] <- final_year(y, drop = removed$scene[removed$hyear == y])
       }
     }
