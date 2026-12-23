@@ -180,7 +180,7 @@ Sections and their main numbers:
   weather (0 = no better, 1 = perfect).
 
 **`landscape_snow`: whole-landscape snow cover** (see `landscape_annual.csv` below)
-- Mean and trend (least squares, `_sen` Theil-Sen) of `snow_days`, `melt90`, `melt50`, `melt10`,
+- Mean and trend (least squares with its standard error `_trend_se`, `_sen` Theil-Sen) of `snow_days`, `melt90`, `melt50`, `melt10`,
   `onset50` and `min_cover`.
 - Monthly cover (`cover_<Mon>_mean`, `_trend`).
 - `sca_daily_first_year`, and the mean standard error of the daily snow-covered share
@@ -188,11 +188,22 @@ Sections and their main numbers:
 
 **`pixel_trends`: pixel trends** (design-weighted over the comparable pixels)
 - Per metric (`sdd`, `onset`, `scd`): `_mean`, `_trend`, `_trend_p10`, `_trend_p90` (spread among
-  pixels) and `_sen`.
+  pixels), `_sen`, and `_trend_se`: the standard error of the landscape mean trend, from the
+  year-to-year scatter of the landscape means (pixels share the weather, so averaging them does not
+  make a trend more certain). Use it to weight landscapes in a synthesis.
 - `_mk_share_neg`, `_mk_share_pos`: share of the landscape with a significant decrease or increase
   (Mann-Kendall).
 - `timing_trend_share`: share of the landscape with comparable melt-out trends.
 - `no_snow_some_years_share`: share of the landscape without a lasting snow season in some years.
+
+**`reliability`: how far the outputs can be trusted** (see [Diagnostics](#diagnostics))
+- `<metric>_model_r`, `<metric>_image_r`: yearly anomalies of the out-of-fold model against the
+  image-pinned reconstruction and against the images alone (a much lower `image_r`, as is common for the
+  onset, means that the skill rests on the model itself); `<metric>_reported`: 2 all series, 1
+  reconstruction where images carry it, 0 left out.
+- `<metric>_images_minus_model_trend` (`_se`): trend of the reconstruction minus that of the
+  out-of-fold model over the image years; `<metric>_sensor_trend` (`_se`): what differences between
+  the sensors' snow labels could add to the trend.
 
 **`climate_controls`: what controls the year-to-year melt-out** (see
 [Climate controls](#climate-controls-of-melt-out))
@@ -202,6 +213,8 @@ Sections and their main numbers:
 - `sdd_trend`, and the part of it explained by the weather trends (`explained_trend`, `contrib_*`).
 - The weather trends themselves (`trend_*`).
 - `*_vs_elevation`, `*_vs_mean_scd`: how the shares change across the landscape.
+- `r2_images`, `winter_share_images`, `temperature_share_images`: the same from melt-out dates of the
+  images alone.
 
 **`continuity`: how continuous the snow cover is** (see [Snow continuity](#snow-continuity))
 - `cont`, `thaws`, `thaw_days`, `out_share`, `no_season`.
@@ -556,6 +569,11 @@ Other files:
 - `results/climate_controls_summary.csv`: landscape means, incl. the weather trends (`trend_<var>`,
   per decade).
 
+- `results/climate_controls_*_images.csv`: the same analysis with melt-out dates from the images alone
+  (`climate_controls(ls, "images")`: the middle between the last snowy and the first snow-free image,
+  at most 20 days apart). The daily model, which was fitted to the weather, has no part in them; if the
+  shares and coefficients agree with the main files, the controls are not an echo of the model.
+
 Interpretation: `ctrl_winter_share` high means the melt-out of the pixel varies with how much snow
 accumulated; low means it varies with spring warmth. An `explained_trend` much smaller than
 `sdd_trend` means the melt-out trend is not explained by trends in these four variables.
@@ -636,7 +654,8 @@ right after elevation. Files in `results/drivers/`:
 - `snow_drivers_<response>_importance.csv`: per predictor `unique_dev` (deviance lost when it is
   left out), `alone_dev` (explained alone), edf, p and the shape of its effect.
 - `snow_drivers_<response>_shapes.csv`: partial effects (2–98 % range of the predictor, others at their
-  median) and marginal means in 10 bins.
+  median) and marginal means in 10 bins, with 95 % bands (`lo`, `hi`). Bands and p values come from the
+  1 km blocks, as neighbouring pixels are alike.
 - `snow_drivers_<response>_screening.csv`: which predictors were kept and why not.
 - `snow_drivers_pixels.csv`: predictors and responses per pixel.
 - `figures/snow_drivers_<response>_<metric>.png`: the partial effects, strongest first.
@@ -696,9 +715,9 @@ In `results/diagnostics/`, for checking the run:
 | `season.csv` | season regime (`seasonal`/`aseasonal`), `hydro_start_month` and how it was found |
 | `model_cv.csv` | out-of-fold Brier score and skill of the daily model per year block |
 | `model_skill.csv` | the same per season (onset, melt) and melt-timing class of the pixels |
-| `reliability.csv` | what is reported (`assess_reliability()`): per metric the out-of-fold model's skill against the image-pinned reconstruction (`model_r`, `eval_years`, `model_mae`), `model_ok`, `season_ok` and the reason |
+| `reliability.csv` | what is reported (`assess_reliability()`): per metric the out-of-fold model's skill against the image-pinned reconstruction (`model_r`, `eval_years`, `model_mae`) and against the images alone (`image_r`, `image_mae`: the middle of the melt or onset bracket, in which the model has no part), `model_ok`, `season_ok` and the reason |
 | `reliability_years.csv` | per image year: usable scenes, whether its snow days count when the model is not reliable (`scd_ok`), share of pixels whose melt and onset the images bracket |
-| `reliability_pixel_years.csv.gz` | per pixel and year: the image brackets of the melt and the onset (days) and whether they are tight enough (`sdd_ok`, `onset_ok`) |
+| `reliability_pixel_years.csv.gz` | per pixel and year: the image brackets of the melt and the onset (`melt_bracket`, `onset_bracket`, days; their middle `melt_mid`, `onset_mid`, day of the hydrological year) and whether they are tight enough (`sdd_ok`, `onset_ok`) |
 | `image_sensitivity.csv`, `image_sensitivity_draws.csv`, `image_sensitivity_years.csv`, `image_sensitivity.png` | `image_sensitivity()` (optional): error of a year's landscape snow days, melt-out and onset when the best-observed years are reconstructed from only k images (k = 0: the model alone), in days and relative to the year-to-year SD; `images_needed_scd`; the expected snow-day error of every image year from its number of images |
 | `model_oof.csv.gz` | every observation's out-of-fold prediction (`p`) and climatology baseline (`p_base`), with `pix`, `date`, `fold`, `y`, `w` |
 | `skill_melt_timing.csv` | model melt-out vs reconstruction per melt-timing class (MAE, bias, correlation of yearly anomalies) |
@@ -706,6 +725,7 @@ In `results/diagnostics/`, for checking the run:
 | `scenes_qc.csv` | every scene of snowman's scene table: `keep`, `reason` when left out (`no classification file`, `geolocation`, `missing data` = 90 % or more of the landscape cloud or no data, `low confidence`, `snow pattern`), `n_obs` (observations it gave), the quality values (`na_cvr` share cloud/no data, `snow_cvr`, `avg_cert`, `cor_scd`, `cor_wat`), `n_splash` (snow labels dropped as wave splash on sea shores), registration shift and `r0` |
 | `scenes_removed.csv` | scenes removed by the reconstruction's scene check |
 | `sensor_effects.csv`, `sensor_scene_effects.csv` | (`sensor_effects()`) TM, ETM+ and OLI-2 differences against OLI |
+| `sensor_trends.csv` | (`sensor_effects()`) for melt-out (`sdd`) and snow days (`scd`), days per decade over the image years: trend of the reconstruction (`recon_trend`), of the out-of-fold model (`model_trend`), of their difference (`difference`), and what the sensors' differences could add (`sensor_part`), each with its standard error (`_se`). A clear difference is a sensor effect or a change that the weather does not explain; compare it with `sensor_part` |
 | `annual_model_folds.csv.gz` | (setting `fold_spread`) annual metrics of every fold model, an uncertainty estimate |
 
 The landscape folder also has `geolocation.csv` (`check_geolocation()`). One row per scene:

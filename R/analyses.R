@@ -305,10 +305,15 @@ lmg <- function(y, X) {
 #'
 #' Series: `recon` (default) uses the image-anchored years only, which keeps the regression an empirical
 #' one; with `combined` or `model` the years before the images come from the daily model, which was
-#' itself fitted to the weather, so the relation partly reflects what the model learned.
+#' itself fitted to the weather, so the relation partly reflects what the model learned. The reconstruction
+#' leans on that model too where a year has few images; `images` leaves it out altogether: melt-out is the
+#' middle between the last snowy and the first snow-free image, in pixel-years where the two are at most
+#' `max_bracket_days` (setting `reliability`) apart. [run_kinos()] runs both; if the shares and coefficients
+#' agree, the controls are not an echo of the model (Kilpisjarvi: R2 0.71 and 0.68, temperature share 0.70
+#' and 0.65, melt warmth -6.7 and -6.8 days per SD). Its files end in `_images`.
 #'
 #' @param ls A landscape after [reconstruct_snow()].
-#' @param series `"recon"`, `"combined"` or `"model"`.
+#' @param series `"recon"`, `"combined"`, `"model"` or `"images"`.
 #' @param period Optional `c(first, last)` hydrological years.
 #' @param melt_days Length of the melt window (days before the mean melt-out).
 #' @param min_years Fewest snow-free years a pixel needs (four predictors are estimated).
@@ -316,13 +321,13 @@ lmg <- function(y, X) {
 #'   (`climate_controls_pixels.csv`, `climate_controls_relations.csv`, `climate_controls_bins.csv`,
 #'   `climate_controls_summary.csv`).
 #' @export
-climate_controls <- function(ls, series = c("recon", "combined", "model"), period = NULL, melt_days = 60,
+climate_controls <- function(ls, series = c("recon", "combined", "model", "images"), period = NULL, melt_days = 60,
                              min_years = 15) {
   check_landscape(ls); series <- match.arg(series)
   kit <- readRDS(lpath(ls, "model", "kit.rds"))
   hs <- kit$hydro_start_month
   px <- read_pixels(ls); w <- design_weights(px)
-  an <- read_annual(ls, series)
+  an <- if (series == "images") image_melt(ls) else read_annual(ls, series)
   if (!any(is.finite(an$sdd))) {
     msg("%s: climate controls of melt-out left out: no melt-out here (results/diagnostics/reliability.csv)", ls$site_name)
     return(invisible(NULL))
@@ -369,6 +374,10 @@ climate_controls <- function(ls, series = c("recon", "combined", "model"), perio
                            sdd_trend = tr[["trend"]])
   }
   out <- do.call(rbind, res)
+  if (is.null(out) && series == "images") {
+    msg("%s: climate controls from the images alone left out: no pixel with %d years whose images bracket the melt", ls$site_name, min_years)
+    return(invisible(NULL))
+  }
   if (is.null(out)) stop("No pixel with enough snow-free years for the analysis")
   r2 <- pmax(out$r2, 1e-9)
   out$winter_share <- (out$share_acc_snowfall + out$share_acc_temperature) / r2
@@ -410,14 +419,26 @@ climate_controls <- function(ls, series = c("recon", "combined", "model"), perio
                      t(apply(drv_trend, 2, function(v) stats::weighted.mean(v, w, na.rm = TRUE))) |> as.data.frame() |>
                        stats::setNames(paste0("trend_", vars)))
   d <- analysis_dir(ls)
-  utils::write.csv(out, file.path(d, "climate_controls_pixels.csv"), row.names = FALSE)
-  utils::write.csv(rel, file.path(d, "climate_controls_relations.csv"), row.names = FALSE)
-  utils::write.csv(bins, file.path(d, "climate_controls_bins.csv"), row.names = FALSE)
-  utils::write.csv(summ, file.path(d, "climate_controls_summary.csv"), row.names = FALSE)
+  tag <- if (series == "images") "_images" else ""
+  for (x in list(list(out, "pixels"), list(rel, "relations"), list(bins, "bins"), list(summ, "summary")))
+    utils::write.csv(x[[1]], file.path(d, paste0("climate_controls_", x[[2]], tag, ".csv")), row.names = FALSE)
   msg("%s: climate controls of melt-out (%s %d-%d, %d pixels): R2 %.2f; winter share %.2f, temperature share %.2f; trend %+.1f d/decade, explained %+.1f",
       ls$site_name, series, min(yrs), max(yrs), nrow(out), summ$r2, summ$winter_share, summ$temperature_share,
       summ$sdd_trend, summ$explained_trend)
   invisible(list(pixels = out, relations = rel, bins = bins, summary = summ))
+}
+
+# Melt-out from the images alone (table like read_annual()): the middle between the last snowy and the first
+# snow-free image where they are at most max_bracket_days apart, NA elsewhere
+image_melt <- function(ls) {
+  f <- rfile(ls, "diagnostics", "reliability_pixel_years.csv.gz")
+  b <- if (file.exists(f)) read_csv_any(f) else NULL
+  if (is.null(b$melt_mid)) { assess_reliability(ls); b <- read_csv_any(rfile(ls, "diagnostics", "reliability_pixel_years.csv.gz")) }
+  an <- read_csv_any(rfile(ls, "annual_recon.csv.gz"))[, c("pix", "hyear", "sdd", "onset", "scd")]
+  k <- match(paste(an$pix, an$hyear), paste(b$pix, b$hyear))
+  an$sdd <- ifelse(b$sdd_ok[k] %in% TRUE, b$melt_mid[k], NA_real_)
+  an$onset <- ifelse(b$onset_ok[k] %in% TRUE, b$onset_mid[k], NA_real_)
+  an
 }
 
 # ---- 3. downscaled daily weather ---------------------------------------------------------------------------
@@ -446,10 +467,14 @@ terrain_beam_ratio <- function(lat_deg, doy, slope, aspect) {
   if (den <= 0) return(rep(1, length(slope)))
   pmin(num / den, 4)
 }
-# diffuse share of daily radiation from the clearness index (daily Erbs-type relation)
-diffuse_share <- function(kt) {
+# diffuse share of daily radiation from the clearness index (daily relation of Erbs et al. 1982, which has
+# one curve for short days, sunset hour angle below 81.4 degrees, and one for longer days)
+diffuse_share <- function(kt, lat_deg, doy) {
   kt <- pmin(pmax(kt, 0), 1)
-  ifelse(kt < 0.715, 1 - 0.2727 * kt + 2.4495 * kt^2 - 11.9514 * kt^3 + 9.3879 * kt^4, 0.143)
+  ws <- acos(pmin(1, pmax(-1, -tan(lat_deg * pi / 180) * tan(solar_decl(doy)))))
+  short <- ifelse(kt < 0.715, 1 - 0.2727 * kt + 2.4495 * kt^2 - 11.9514 * kt^3 + 9.3879 * kt^4, 0.143)
+  long <- ifelse(kt < 0.722, 1 + 0.2832 * kt - 2.5557 * kt^2 + 0.8448 * kt^3, 0.175)
+  ifelse(ws < 81.4 * pi / 180, short, long)
 }
 
 #' Daily air temperature and shortwave radiation at 30 m
@@ -490,7 +515,7 @@ downscale_weather <- function(ls, dates, fun = NULL, vars = c("T", "SW"), filena
     else out[[paste0("T_", fun)]] <- off + (if (fun == "mean") mean(d$T) else sum(d$T))
   }
   if ("SW" %in% vars) {
-    kd <- diffuse_share(d$SW / pmax(solar_day(kit$lat, doy), 1))
+    kd <- diffuse_share(d$SW / pmax(solar_day(kit$lat, doy), 1), kit$lat, doy)
     acc <- 0
     for (k in seq_len(nrow(d))) {
       v <- d$SW[k] * (kd[k] + (1 - kd[k]) * terrain_beam_ratio(kit$lat, doy[k], sl, as))
@@ -564,7 +589,7 @@ thermal_exposure <- function(ls, series = c("recon", "model"), period = NULL) {
     if (anyNA(dd$T)) return(NULL)
     doy <- as.integer(format(dt, "%j"))
     G <- pmax(outer(lapse * (px$elev - kit$z_ref), dd$T, `+`), 0)
-    kd <- diffuse_share(dd$SW / pmax(solar_day(kit$lat, doy), 1))
+    kd <- diffuse_share(dd$SW / pmax(solar_day(kit$lat, doy), 1), kit$lat, doy)
     R <- sweep(sweep(Rb[, doy, drop = FALSE], 2, 1 - kd, `*`), 2, kd, `+`)
     R <- sweep(R, 2, dd$SW * 0.0864, `*`)
     list(G = G, R = R, F = 1 - P[, 1:365])

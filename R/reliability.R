@@ -7,7 +7,13 @@
 #'   where the images pin the metric down: melt-out and onset in pixel-years whose images bracket the
 #'   transition within `max_bracket_days` (a confident snowy and a confident snow-free image on either
 #'   side), snow days in the better-observed half of the years. The skill is the correlation of the
-#'   landscape's yearly mean anomalies (model vs reconstruction); the model is reliable for a metric when
+#'   landscape's yearly mean anomalies (model vs reconstruction). Within a bracket the reconstruction still
+#'   leans on the model, which flatters this correlation a little; so the model is also compared with the
+#'   images alone (`image_r`, `image_mae`: the middle of the bracket, with no part of the model in it). At
+#'   Kilpisjarvi and Kosciuszko the melt-out agrees with the images as well as with the reconstruction (r 0.97
+#'   and 0.86 against 0.98 and 0.90), the onset does not (0.20 and 0.55 against 0.63 and 0.95), partly
+#'   because an image can catch an early snowfall that did not last: the onset is the least certain
+#'   result. The model is reliable for a metric when
 #'   it reaches `min_model_r` over at least `min_eval_years` years (with fewer years it cannot be judged
 #'   and is kept). Where it is not, everything that rests on the model for that metric is left out: the
 #'   model-only hindcast (`model` series and the years before the images in the `combined` series), its
@@ -45,7 +51,8 @@ assess_reliability <- function(ls) {
   br <- do.call(rbind, lapply(split(obs, obs$hyear), function(o) {
     m <- transition_bracket(o, n, 123, 366, snow_first = TRUE)
     s <- transition_bracket(o, n, 1, 182, snow_first = FALSE)
-    data.frame(pix = px$pix, hyear = o$hyear[1], melt_bracket = m$hi - m$lo, onset_bracket = s$hi - s$lo)
+    data.frame(pix = px$pix, hyear = o$hyear[1], melt_bracket = m$hi - m$lo, onset_bracket = s$hi - s$lo,
+               melt_mid = (m$lo + m$hi) / 2, onset_mid = (s$lo + s$hi) / 2)
   }))
   br$sdd_ok <- !is.na(br$melt_bracket) & br$melt_bracket <= rs$max_bracket_days
   br$onset_ok <- !is.na(br$onset_bracket) & br$onset_bracket <= rs$max_bracket_days
@@ -77,17 +84,20 @@ assess_reliability <- function(ls) {
   rc <- read_csv_any(rfile(ls, "annual_recon.csv.gz")); md <- read_csv_any(rfile(ls, "annual_model.csv.gz"))
   x <- merge(rc[, c("pix", "hyear", "sdd", "onset", "scd")], md[, c("pix", "hyear", "sdd", "onset", "scd")],
              by = c("pix", "hyear"), suffixes = c("", "_m"))
-  x <- merge(x, br[, c("pix", "hyear", "sdd_ok", "onset_ok")], by = c("pix", "hyear"), all.x = TRUE)
+  x <- merge(x, br[, c("pix", "hyear", "sdd_ok", "onset_ok", "melt_mid", "onset_mid")], by = c("pix", "hyear"), all.x = TRUE)
   well <- yrs$hyear[yrs$n_scenes >= stats::median(yrs$n_scenes)]
   skill <- function(v) {
     keep <- switch(v, sdd = x$sdd_ok %in% TRUE, onset = x$onset_ok %in% TRUE, scd = x$hyear %in% well)
     a <- x[keep & is.finite(x[[v]]) & is.finite(x[[paste0(v, "_m")]]), ]
     if (v != "scd") a <- a[a[[v]] < 367 & a[[paste0(v, "_m")]] < 367, ]
-    if (nrow(a) < 30) return(c(r = NA, n_years = 0, mae = NA))
-    ly <- stats::aggregate(cbind(o = a[[v]], p = a[[paste0(v, "_m")]]), by = list(hyear = a$hyear), FUN = mean)
+    if (nrow(a) < 30) return(c(r = NA, n_years = 0, mae = NA, image_r = NA, image_mae = NA))
+    # the images alone: the middle of the bracket (no part of the model in it, unlike the reconstruction)
+    a$img <- switch(v, sdd = a$melt_mid, onset = a$onset_mid, scd = NA_real_)
+    ly <- stats::aggregate(data.frame(o = a[[v]], p = a[[paste0(v, "_m")]], i = a$img), by = list(hyear = a$hyear), FUN = mean)
     ny <- table(a$hyear); ly <- ly[ny[as.character(ly$hyear)] >= max(10, 0.05 * n), , drop = FALSE]
-    c(r = if (nrow(ly) >= 3) suppressWarnings(stats::cor(ly$o, ly$p)) else NA, n_years = nrow(ly),
-      mae = mean(abs(a[[v]] - a[[paste0(v, "_m")]])))
+    r <- function(b) if (nrow(ly) >= 3 && all(is.finite(b))) suppressWarnings(stats::cor(b, ly$p)) else NA
+    c(r = r(ly$o), n_years = nrow(ly), mae = mean(abs(a[[v]] - a[[paste0(v, "_m")]])),
+      image_r = r(ly$i), image_mae = mean(abs(a$img - a[[paste0(v, "_m")]])))
   }
   met <- do.call(rbind, lapply(c("sdd", "onset", "scd"), function(v) {
     k <- skill(v)
@@ -101,7 +111,7 @@ assess_reliability <- function(ls) {
              sprintf("model not reliable (r %.2f < %.2f over %d years): no hindcast; reconstruction only where images carry it",
                      k[["r"]], rs$min_model_r, k[["n_years"]])
     data.frame(metric = v, model_r = k[["r"]], eval_years = k[["n_years"]], model_mae = k[["mae"]],
-               model_ok = ok, season_ok = season, reason = why)
+               image_r = k[["image_r"]], image_mae = k[["image_mae"]], model_ok = ok, season_ok = season, reason = why)
   }))
   rel <- list(metrics = met, years = yrs, season_ok = season_ok, share_ephemeral = share_eph, dense_from = dense_from,
               ephemeral_pix = eph_pix, settings = rs)
@@ -109,7 +119,8 @@ assess_reliability <- function(ls) {
   utils::write.csv(yrs, rpath(ls, "diagnostics", "reliability_years.csv"), row.names = FALSE)
   write_csv_gz(br, rpath(ls, "diagnostics", "reliability_pixel_years.csv.gz"))
   saveRDS(rel, lpath(ls, "reliability.rds"))
-  for (i in seq_len(nrow(met))) msg("%s: %s: %s", ls$site_name, met$metric[i], met$reason[i])
+  for (i in seq_len(nrow(met))) msg("%s: %s: %s%s", ls$site_name, met$metric[i], met$reason[i],
+    if (is.finite(met$image_r[i])) sprintf("; against the images alone r %.2f, MAE %.1f d", met$image_r[i], met$image_mae[i]) else "")
   if (!rs$enabled) msg("  (the reliability rules are switched off: everything is reported)")
   invisible(rel)
 }

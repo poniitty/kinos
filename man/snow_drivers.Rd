@@ -95,6 +95,9 @@ R2 with and without the optional location smooth and of the location smooth alon
 alone), response shapes (partial effects with 95 \% bands over the 2-98 \% range of each predictor, a
 word for the shape, and the raw pattern: weighted means of the response in bins of the predictor),
 concurvity. Partial effects are conditional on the other predictors; where predictors overlap a
-partial effect can differ from the raw pattern, even in sign. The p values of mgcv assume independent
-pixels and are optimistic.
+partial effect can differ from the raw pattern, even in sign. The bands and p values come from the
+spatial blocks (a block jackknife), because neighbouring pixels are alike: with independent pixels
+assumed, bands that should hold the true effect in 95 \% of cases held it in 17-37 \% in simulations
+(residuals correlated over 120-480 m), with the blocks in 83-91 \%. Where residual patterns are wider
+than the blocks the bands are still too narrow: use a larger \code{block_m}.
 }

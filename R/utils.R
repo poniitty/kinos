@@ -94,3 +94,46 @@ site_dem <- function(site_dir) {
   }
   NULL
 }
+
+# CPUs this R session may use: the CPU set of its cgroup (Slurm jobs, containers), otherwise the affinity
+# mask of the process (Linux); integer(0) where neither can be read. (As in the ruska package.)
+job_cpus <- function() {
+  parse <- function(x) {
+    x <- trimws(x[1]); if (is.na(x) || !nzchar(x)) return(integer(0))
+    v <- unlist(lapply(strsplit(x, ",")[[1]], function(r) {
+      ab <- suppressWarnings(as.integer(strsplit(r, "-")[[1]])); if (length(ab) == 2 && !anyNA(ab)) seq(ab[1], ab[2]) else ab }))
+    v[is.finite(v)]
+  }
+  rd <- function(f) tryCatch(suppressWarnings(readLines(f, n = 1)), error = function(e) NA_character_)
+  cg <- tryCatch(sub("^[^:]*:[^:]*:", "", suppressWarnings(readLines("/proc/self/cgroup"))), error = function(e) character(0))
+  for (f in unique(c(file.path("/sys/fs/cgroup", cg, "cpuset.cpus.effective"), "/sys/fs/cgroup/cpuset.cpus.effective",
+                     file.path("/sys/fs/cgroup/cpuset", cg, "cpuset.cpus")))) {
+    v <- parse(rd(f)); if (length(v)) return(v)
+  }
+  st <- tryCatch(suppressWarnings(readLines("/proc/self/status")), error = function(e) character(0))
+  parse(sub("^Cpus_allowed_list:\\s*", "", grep("^Cpus_allowed_list:", st, value = TRUE)))
+}
+# Threads by default: the job's CPUs (on a shared computing node far fewer than the node's cores), at most 8
+default_threads <- function() {
+  n <- length(job_cpus()); if (!n) n <- parallel::detectCores()
+  max(1L, min(8L, as.integer(n), na.rm = TRUE))
+}
+# Start n R worker processes with one thread each, free to use all CPUs of the job. Without this, on
+# clusters that bind OpenMP threads to cores (OMP_PROC_BIND), all workers can end up on one core: they
+# inherit the binding of the session, and each starts as many threads as the session was given.
+start_workers <- function(n) {
+  envs <- c(OMP_NUM_THREADS = "1", OMP_PROC_BIND = "false", KMP_AFFINITY = "disabled", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1")
+  old <- Sys.getenv(names(envs), unset = NA)
+  do.call(Sys.setenv, as.list(envs))
+  on.exit(for (k in names(old)) if (is.na(old[[k]])) Sys.unsetenv(k) else do.call(Sys.setenv, as.list(old[k])), add = TRUE)
+  cl <- parallel::makeCluster(n)
+  cpus <- job_cpus()
+  widen <- function(cpus) {
+    cur <- tryCatch(parallel::mcaffinity(), error = function(e) NULL)
+    if (!is.null(cur) && length(cur) < length(cpus)) tryCatch(parallel::mcaffinity(cpus + 1L), error = function(e) NULL)
+    NULL
+  }
+  environment(widen) <- globalenv()
+  if (length(cpus) > 1 && .Platform$OS.type == "unix") parallel::clusterCall(cl, widen, cpus)
+  cl
+}

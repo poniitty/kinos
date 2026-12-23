@@ -430,6 +430,8 @@ geo_shade_scene <- function(job, dem_file, max_far, max_shift, min_n = 1500) {
   }
   out$sh_best <- R[k[1], k[2]]; out$sh_dx <- as.integer(dx); out$sh_dy <- as.integer(dy)
   bg <- R[away]
+  # (1.4826 on top of mad(), which holds it already: one unit is about 1.5 robust SDs; terrain_z and far_z
+  # were set on this scale)
   out$sh_z <- (out$sh_best - stats::median(bg)) / max(1.4826 * stats::mad(bg), 1e-3)
   out
 }
@@ -446,10 +448,7 @@ run_parallel <- function(xs, fun, workers = 1, ..., helpers = character(0)) {
   env <- new.env(parent = globalenv())
   for (h in helpers) { f <- get(h, envir = ns); environment(f) <- globalenv(); assign(h, f, envir = env) }
   environment(fun) <- globalenv()
-  old <- Sys.getenv(c("OMP_NUM_THREADS", "OMP_PROC_BIND"), unset = NA)
-  Sys.setenv(OMP_NUM_THREADS = "1", OMP_PROC_BIND = "false")
-  on.exit(for (k in names(old)) if (is.na(old[[k]])) Sys.unsetenv(k) else do.call(Sys.setenv, as.list(old[k])), add = TRUE)
-  cl <- parallel::makeCluster(workers)
+  cl <- start_workers(workers)
   on.exit(parallel::stopCluster(cl), add = TRUE)
   parallel::clusterEvalQ(cl, { requireNamespace("terra", quietly = TRUE); NULL })
   if (length(helpers)) parallel::clusterExport(cl, helpers, envir = env)

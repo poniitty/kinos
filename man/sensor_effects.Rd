@@ -11,8 +11,10 @@ sensor_effects(ls)
 }
 \value{
 The landscape, invisibly; \code{results/diagnostics/sensor_effects.csv} (per sensor group: raw
-and shrunk \code{level} and \code{edge} with standard errors, chained to OLI, and the scenes used) and
-\code{results/diagnostics/sensor_scene_effects.csv} (the level and edge slope of every scene).
+and shrunk \code{level} and \code{edge} with standard errors, chained to OLI, and the scenes used),
+\code{results/diagnostics/sensor_scene_effects.csv} (the level and edge slope of every scene) and, after
+\code{\link[=reconstruct_snow]{reconstruct_snow()}}, \code{results/diagnostics/sensor_trends.csv} (days per decade, for melt-out and snow
+days: trends of the reconstruction, of the model and of their difference, and the sensors' part).
 }
 \description{
 Landsat TM and ETM+ see the landscape more blurred than OLI, and their snowman classifications can
@@ -51,5 +53,14 @@ With the setting \code{model$sensor_correction = TRUE}, \code{\link[=fit_snow_mo
 treat these effects as known offsets of each observation: the daily model and the reconstruction
 describe the snow as Landsat 8 OLI would see it, and an ETM+ or TM observation is compared with that
 plus its sensor's offset. Run order: \code{\link[=fit_snow_model]{fit_snow_model()}}, \code{sensor_effects()}, \code{\link[=fit_snow_model]{fit_snow_model()}}
-again, \code{\link[=reconstruct_snow]{reconstruct_snow()}}.
+again, \code{\link[=reconstruct_snow]{reconstruct_snow()}} (\code{\link[=run_kinos]{run_kinos()}} does this by itself when the setting is on).
+
+\strong{What the sensors can do to the trends.} After \code{\link[=reconstruct_snow]{reconstruct_snow()}}, the function also turns the level
+differences (unshrunk, with their standard errors) into days of melt-out and snow cover, through the
+slope of the model's logit at melt-out and onset, and into a trend, through the change of each sensor's
+share of the observations over the years (\code{sensor_part}). Beside it stand the trends of the
+reconstruction and of the out-of-fold model over the same years and the trend of their difference. No
+sensor enters the model's weather, so a clear difference is either a sensor effect or a change that the
+weather does not explain; compare it with \code{sensor_part}. At three test landscapes the sensors could add
+-0.2 (SE 0.4), +0.1 (0.2) and -0.1 (1.4) days per decade to melt-out trends of -2.2, -5.2 and +1.9.
 }
