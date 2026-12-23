@@ -48,6 +48,17 @@ kinos_summary <- function(ls) {
     add("model", "brier_oof", cv$brier[cv$years == "all"], "", description = "out-of-fold Brier score of the daily model")
     add("model", "skill_oof", cv$skill[cv$years == "all"], "", description = "Brier skill against the pixel climatology")
   }
+  # ---- what is reported (assess_reliability())
+  rl <- a(file.path("diagnostics", "reliability.csv")); ry <- a(file.path("diagnostics", "reliability_years.csv"))
+  if (!is.null(rl)) for (i in seq_len(nrow(rl))) {
+    add("reliability", paste0(rl$metric[i], "_model_r"), rl$model_r[i], "r",
+        description = "yearly anomalies, out-of-fold model vs image-pinned reconstruction")
+    add("reliability", paste0(rl$metric[i], "_reported"),
+        if (!as.logical(rl$season_ok[i])) 0 else if (as.logical(rl$model_ok[i])) 2 else 1, "",
+        description = paste0("2 all series, 1 reconstruction where images carry it (no hindcast), 0 left out: ", rl$reason[i]))
+  }
+  if (!is.null(ry)) add("reliability", "scd_years_kept_share", mean(as.logical(ry$scd_ok)), "share",
+                        description = "image years with enough scenes for their snow days when the model is not reliable")
 
   if (!is.null(info$forest_mask)) {
     add("landscape", "forest_mask", match(info$forest_mask, c("forest", "treeline", "none")), "",
@@ -259,6 +270,7 @@ write_readme <- function(ls, d, kn) {
     "Full description of every file and variable: https://github.com/poniitty/kinos/blob/main/OUTPUTS.md", "",
     "## summary/ (start here)", "",
     "| File | Content |", "|---|---|",
+    "| `diagnostics/reliability.csv` | what is reported and why: per metric the model's skill against the images and the decision (`assess_reliability()`) |",
     "| `key_numbers.csv` | the main numbers, one per row (section, metric, value, unit, series, first and last year, description); the same rows for every landscape: stack them with `collect_summaries()` |",
     "| `pixels.csv.gz` | one row per sampled 30 m pixel: position (`x`, `y`, CRS of the landscape), terrain, mean snow, trends and the analyses (`cc_` climate controls, `exp_recon_`/`exp_model_` thermal exposure, `wind_shelter`, `sky_view`, `log_dist_sea` and `variability_<metric>` of the driver analysis, `cont_` snow continuity: `cont_class`, `cont_thaw_flag`; `trend_flag_<series>` says where melt-out and onset trends are comparable); `design_w` weights the random pixels to the analysed area |",
     "| `landscape_annual.csv` | snow cover of the whole landscape per year |",

@@ -48,7 +48,12 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, sum
                           !has_wind(ls))) ls <- get_weather(ls)
   if (todo("features")) ls <- prepare_weather(ls)
   if (todo("model")) ls <- fit_snow_model(ls)
-  if (todo("reconstruction")) ls <- reconstruct_snow(ls)
+  if (todo("reconstruction")) ls <- reconstruct_snow(ls) else if (!is.null(ls$steps$reconstruction) &&
+      !file.exists(lpath(ls, "reliability.rds")) && length(daily_years(ls, "recon"))) {
+    # reconstructed before the reliability rules: assess, and redo what they change
+    assess_reliability(ls)
+    if (!isTRUE(redo)) redo <- union(redo, c("trends", "maps", "summary"))
+  }
   if (todo("trends")) ls <- snow_trends(ls)
   if (maps && todo("maps")) ls <- map_snow(ls)
   if (analyses && todo("summary")) {

@@ -174,6 +174,14 @@ landscape_snow <- function(ls, periods = NULL, smooth_days = 7) {
   annual$min_cover <- pmin(pmax(annual$min_cover, 0), 1)
   monthly <- rbind(monthly, comb(monthly, c("hyear", "month"), "cover"))
   monthly$cover <- pmin(pmax(monthly$cover, 0), 1)
+  # assess_reliability(): leave out what the images or the model cannot carry
+  rel <- read_reliability(ls)
+  if (!is.null(rel)) {
+    fr <- min(daily_years(ls, "recon"))
+    annual <- filter_landscape(annual, rel, fr); monthly <- filter_landscape(monthly, rel, fr)
+    sca <- filter_landscape(sca, rel, fr, cols = list(scd = c("sca", "se", "sca_model", "sca_recon", "sca_km2", "se_km2")))
+    sca <- sca[!is.na(sca$sca), ]
+  }
 
   per <- function(sr, yrs) {
     p <- periods[[sr]]
@@ -315,6 +323,10 @@ climate_controls <- function(ls, series = c("recon", "combined", "model"), perio
   hs <- kit$hydro_start_month
   px <- read_pixels(ls); w <- design_weights(px)
   an <- read_annual(ls, series)
+  if (!any(is.finite(an$sdd))) {
+    msg("%s: climate controls of melt-out left out: no melt-out here (results/diagnostics/reliability.csv)", ls$site_name)
+    return(invisible(NULL))
+  }
   if (!is.null(period)) an <- an[an$hyear >= period[1] & an$hyear <= period[2], ]
   yrs <- sort(unique(an$hyear))
   W <- make_weather(kit$weather_daily, kit$bands, kit$z_ref, kit$lat, kit$weather_settings)
@@ -524,10 +536,19 @@ downscale_weather <- function(ls, dates, fun = NULL, vars = c("T", "SW"), filena
 #' @export
 thermal_exposure <- function(ls, series = c("recon", "model"), period = NULL) {
   check_landscape(ls); series <- match.arg(series)
+  if (series == "model" && !model_reliable(ls, "scd")) {
+    msg("%s: thermal exposure of the model series left out: the daily model is not reliable here", ls$site_name)
+    return(invisible(NULL))
+  }
   if (series == "model" && !length(daily_years(ls, "model"))) ls <- model_daily(ls)
   yrs <- daily_years(ls, series)
   if (!length(yrs)) stop("No daily ", series, " probabilities stored: run reconstruct_snow() (recon) or model_daily()")
   if (!is.null(period)) yrs <- yrs[yrs >= period[1] & yrs <= period[2]]
+  rel <- read_reliability(ls)
+  if (series == "recon" && !is.null(rel) && !model_reliable(ls, "scd")) {      # only the well-observed years
+    yrs <- yrs[yrs %in% rel$years$hyear[rel$years$scd_ok]]
+    if (length(yrs) < 3) { msg("%s: thermal exposure left out: too few well-observed years", ls$site_name); return(invisible(NULL)) }
+  }
   kit <- readRDS(lpath(ls, "model", "kit.rds"))
   hs <- kit$hydro_start_month
   px <- read_pixels(ls); w <- design_weights(px); n <- nrow(px)

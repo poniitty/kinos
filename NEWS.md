@@ -1,5 +1,22 @@
 # kinos (development version)
 
+## Reliability rules: leave out what the images or the model cannot carry (0.0.0.9002)
+
+* New `assess_reliability()`, run by `reconstruct_snow()` (and by `run_kinos()` for landscapes
+  reconstructed earlier, which then redoes trends, maps and summary). Per metric (melt-out, onset, snow
+  days) the out-of-fold daily model is compared with the reconstruction where the images pin the metric
+  down (melt and onset bracketed by images within 20 days; snow days in the better-observed half of the
+  years). Model reliable when the yearly anomalies correlate >= 0.7 (`reliability$min_model_r`).
+  Where it is, everything is kept, the reconstruction in every image year however few images it has.
+  Where it is not, the hindcast, its trends and the model runs are left out, and the reconstruction only
+  where the images carry it. Onset and melt-out are left out where more than half of the landscape is
+  ephemeral. Tested: Kilpisjarvi, Andoya, Adventdalen keep all values (r 0.91-0.99); Kilimanjaro keeps
+  snow days and snow cover from 2008 on (r 0.66 for snow days, 0.06 for melt-out; 77 % ephemeral).
+* `read_annual(reliable = TRUE)` applies the decisions, and so do the trends, maps, landscape snow
+  tables, continuity and thermal exposure; `snow_sensitivity()` and `attribute_trends()` return nothing
+  where the model is not reliable. Key numbers: section `reliability`.
+* Trends now run over the years that have values, and the survival trend is left out with melt-out.
+
 ## Snow loss without warm air, rarely snowy cells, and traceable runs (0.0.0.9001)
 
 * The pixel snowpacks of the daily model (and the two simple snowpack features) can now lose snow below

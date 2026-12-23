@@ -88,6 +88,10 @@ rerun_matrix <- function(a, v, yrs, pix) {
 #' @export
 snow_sensitivity <- function(ls, dT = 1, dP = 0.10, t_months = NULL, p_months = NULL, period = NULL) {
   check_landscape(ls)
+  if (!model_reliable(ls, c("sdd", "scd"))) {
+    msg("%s: snow_sensitivity() left out: the daily model is not reliable here (results/diagnostics/reliability.csv)", ls$site_name)
+    return(invisible(NULL))
+  }
   kit <- rerun_kit(ls)
   hs <- kit$hydro_start_month
   t_months <- t_months %||% hydro_months(hs, 6:11)
@@ -159,6 +163,10 @@ snow_sensitivity <- function(ls, dT = 1, dP = 0.10, t_months = NULL, p_months = 
 #' @export
 attribute_trends <- function(ls, period = c(1976, 2026)) {
   check_landscape(ls)
+  if (!model_reliable(ls, c("sdd", "onset", "scd"))) {
+    msg("%s: attribute_trends() left out: the daily model is not reliable here (results/diagnostics/reliability.csv)", ls$site_name)
+    return(invisible(NULL))
+  }
   kit <- rerun_kit(ls)
   hs <- kit$hydro_start_month
   d0 <- kit$weather_daily
@@ -245,6 +253,10 @@ annual_drivers <- function(ls, series = "combined", period = NULL, spring_days =
   hs <- kit$hydro_start_month
   px <- read_pixels(ls)
   an <- read_annual(ls, series)
+  if (!any(is.finite(an$sdd))) {
+    msg("%s: annual drivers of melt-out left out: no melt-out here (results/diagnostics/reliability.csv)", ls$site_name)
+    return(invisible(NULL))
+  }
   if (!is.null(period)) an <- an[an$hyear >= period[1] & an$hyear <= period[2], ]
   yrs <- sort(unique(an$hyear))
   W <- make_weather(kit$weather_daily, kit$bands, kit$z_ref, kit$lat, kit$weather_settings)

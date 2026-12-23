@@ -50,20 +50,22 @@ annual_metrics <- function(P, min_run = 10, min_free = 30, melt_from = 123, onse
 #'   the reconstruction in the years both exist, so the series has no step where the images begin;
 #'   `"recon"`: the reconstruction only; `"model"`: the model-only series of all years (consistent
 #'   through time, but not anchored to the images).
+#' @param reliable TRUE (default): values that [assess_reliability()] found unreliable are NA (the
+#'   hindcast of a metric the model cannot reproduce, reconstruction years without the images to carry
+#'   it, onset and melt-out where the snow comes and goes); FALSE: everything.
 #' @return A data frame: `pix`, `hyear` (hydrological year, named by the year it ends in), `sdd`
 #'   (melt-out, day of the hydrological year; 367 = the snow survived the year), `onset` (day of the
 #'   hydrological year) and `scd` (snow-covered days), and for `"combined"` the column `source`.
 #' @export
-read_annual <- function(ls, series = c("combined", "recon", "model")) {
+read_annual <- function(ls, series = c("combined", "recon", "model"), reliable = TRUE) {
   series <- match.arg(series)
   fm <- rfile(ls, "annual_model.csv.gz"); fr <- rfile(ls, "annual_recon.csv.gz")
   if (series != "recon" && !file.exists(fm)) stop("Run fit_snow_model() first")
   if (series != "model" && !file.exists(fr)) stop("Run reconstruct_snow() first")
-  if (series == "model") return(read_csv_any(fm))
-  rc <- read_csv_any(fr)
-  if (series == "recon") return(rc)
-  md <- read_csv_any(fm)
-  splice_series(md, rc)
+  rel <- if (reliable) read_reliability(ls) else NULL
+  out <- if (series == "model") read_csv_any(fm) else if (series == "recon") read_csv_any(fr) else
+    splice_series(read_csv_any(fm), read_csv_any(fr))
+  apply_reliability(out, series, rel, ls)
 }
 
 # model-only years shifted per pixel by the mean (reconstruction - model) over the years both exist

@@ -73,6 +73,8 @@ test_that("the analyses and the summary run on a synthetic landscape", {
   p <- ex$pixels
   expect_true(all(p$mean_gdd_free <= p$mean_gdd_all + 1e-6))
   expect_equal(p$trend_gdd_free, p$gdd_free_climate + p$gdd_free_snow + p$gdd_free_interaction, tolerance = 1e-8)
+  rl <- read.csv(file.path(ls$dir, "results", "diagnostics", "reliability.csv"))
+  expect_true(all(rl$model_ok & rl$season_ok))                    # the synthetic snow: everything is reported
   wc <- suppressMessages(wind_climate(ls))
   expect_equal(wc$summary$prevailing_drift_from, 225, tolerance = 5)       # image years 1995-2006: south-west
   expect_equal(wc$change$change[1], -45, tolerance = 8)                     # turned from west
@@ -93,6 +95,33 @@ test_that("the analyses and the summary run on a synthetic landscape", {
   expect_true(all(c("typical_scd", "trend_scd", "variability_scd", "wind_shelter") %in% names(pxd)))
   kn <- suppressMessages(kinos_summary(ls))
   expect_true(file.exists(file.path(ls$dir, "summary", "README.md")))
+  expect_true("reliability" %in% kn$section)
+
+  # where the model is not trusted and the snow comes and goes, the steps leave things out without failing
+  ls_u <- ls; ls_u$settings$reliability <- list(min_model_r = 1.01, max_ephemeral_share = -1, scd_min_scenes = 19)
+  kinos:::save_landscape(ls_u)
+  rel <- suppressMessages(assess_reliability(ls_u))
+  expect_false(any(rel$metrics$model_ok)); expect_false(rel$season_ok)
+  an <- read_annual(ls_u, "combined")
+  expect_true(all(is.na(an$sdd)) && all(is.na(an$onset)))
+  expect_true(all(an$hyear[is.finite(an$scd)] %in% rel$years$hyear[rel$years$scd_ok]))
+  expect_true(any(is.finite(an$scd)))
+  expect_gt(sum(is.finite(read_annual(ls_u, "combined", reliable = FALSE)$sdd)), 0)
+  suppressMessages({
+    snow_trends(ls_u); landscape_snow(ls_u); snow_continuity(ls_u, "recon", map = FALSE)
+    thermal_exposure(ls_u, "recon"); thermal_exposure(ls_u, "model"); climate_controls(ls_u, "combined")
+    expect_null(snow_sensitivity(ls_u)); expect_null(attribute_trends(ls_u, c(1986, 2007)))
+    snow_drivers(ls_u, "typical", plot = FALSE)
+    kn_u <- kinos_summary(ls_u)
+  })
+  pt <- read.csv(file.path(ls$dir, "results", "pixel_trends.csv"))
+  expect_true(all(is.na(pt$sdd_combined_trend)) && all(is.na(pt$scd_model_trend)))
+  la <- read.csv(file.path(ls$dir, "results", "landscape_annual.csv"))
+  expect_false(any(la$series == "model")); expect_true(all(is.na(la$melt50)))
+  expect_equal(kn_u$value[kn_u$section == "reliability" & kn_u$metric == "sdd_reported"], 0)
+  # back to the defaults for the rest of the test
+  ls$settings$reliability <- NULL; kinos:::save_landscape(ls)
+  suppressMessages({ assess_reliability(ls); snow_trends(ls); landscape_snow(ls); climate_controls(ls, "combined") })
   expect_true(file.exists(file.path(ls$dir, "results", "climate_controls_pixels.csv")))
   expect_false(dir.exists(file.path(ls$dir, "analyses")))
   r <- downscale_weather(ls, as.Date(c("2000-06-01", "2000-06-02")))

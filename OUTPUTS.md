@@ -696,6 +696,9 @@ In `results/diagnostics/`, for checking the run:
 | `season.csv` | season regime (`seasonal`/`aseasonal`), `hydro_start_month` and how it was found |
 | `model_cv.csv` | out-of-fold Brier score and skill of the daily model per year block |
 | `model_skill.csv` | the same per season (onset, melt) and melt-timing class of the pixels |
+| `reliability.csv` | what is reported (`assess_reliability()`): per metric the out-of-fold model's skill against the image-pinned reconstruction (`model_r`, `eval_years`, `model_mae`), `model_ok`, `season_ok` and the reason |
+| `reliability_years.csv` | per image year: usable scenes, whether its snow days count when the model is not reliable (`scd_ok`), share of pixels whose melt and onset the images bracket |
+| `reliability_pixel_years.csv.gz` | per pixel and year: the image brackets of the melt and the onset (days) and whether they are tight enough (`sdd_ok`, `onset_ok`) |
 | `model_oof.csv.gz` | every observation's out-of-fold prediction (`p`) and climatology baseline (`p_base`), with `pix`, `date`, `fold`, `y`, `w` |
 | `skill_melt_timing.csv` | model melt-out vs reconstruction per melt-timing class (MAE, bias, correlation of yearly anomalies) |
 | `assim_tuning.csv` | the reconstruction's tuning grid (Brier score of withheld observations); the best value should not sit at an edge |

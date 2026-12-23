@@ -45,6 +45,12 @@ snow_continuity <- function(ls, series = c("recon", "model"), period = NULL, map
   yrs <- daily_years(ls, series)
   if (!is.null(period)) yrs <- yrs[yrs >= period[1] & yrs <= period[2]]
   if (!length(yrs)) stop("No daily ", series, " probabilities stored: run reconstruct_snow() (recon) or model_daily()")
+  rel <- read_reliability(ls)
+  if (!is.null(rel) && !model_reliable(ls, "scd")) {          # assess_reliability(): only what the images carry
+    if (series == "model") { msg("%s: model continuity left out: the daily model is not reliable here", ls$site_name); return(invisible(NULL)) }
+    yrs <- yrs[yrs %in% rel$years$hyear[rel$years$scd_ok]]
+    if (length(yrs) < 3) { msg("%s: continuity left out: too few well-observed years", ls$site_name); return(invisible(NULL)) }
+  }
   cs <- continuity_settings(ls)
   ssn <- season_of(ls)
   min_run <- ls$settings$metrics$min_run_days %||% 10

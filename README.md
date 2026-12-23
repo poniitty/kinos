@@ -180,6 +180,27 @@ are features whenever the weather has the dewpoint; `phase = "wetbulb"` splits r
 approximate wet-bulb temperature (off by default). Compare `results/diagnostics/model_cv.csv` with
 and without.
 
+## What is reported, and what is left out
+
+kinos reports a result only where the images or the model can carry it (`assess_reliability()`, run
+by `reconstruct_snow()`; decisions in `results/diagnostics/reliability.csv`):
+
+- **The daily model** is judged per metric against the reconstruction where the images pin the metric
+  down (melt-out and onset where images bracket them within 20 days, snow days in the better-observed
+  years): the yearly anomalies must correlate at least 0.7. Where they do, everything is kept, and the
+  reconstruction is kept for every image year however few images it has (the images anchor the model,
+  the model fills the gaps). Where they do not, the hindcast of that metric, its trends and the model
+  runs (sensitivity, attribution, model exposure) are left out, and the reconstruction is kept only
+  where images carry it: melt-out and onset where the images bracket them, snow days in years with at
+  least 12 scenes, counted from where the image record becomes dense.
+- **Onset and melt-out** are left out where most of the landscape (> 50 %) has no lasting snow season
+  (`snow_continuity()` class ephemeral): snow days are the measure there.
+
+Kilpisjarvi, Andoya and Adventdalen keep everything (model r 0.91-0.99). Kilimanjaro keeps snow days,
+snow cover and their trends from 2008 on, from the images alone, and leaves out melt-out, onset and
+the hindcast. `read_annual(ls, reliable = FALSE)` gives everything; the thresholds are the settings
+`reliability` (`reliability = list(enabled = FALSE)` switches the rules off).
+
 ## Snow loss without warm air
 
 The pixel snowpacks melt by degree days and, where it helps, also by sunshine and dry air below 0 °C

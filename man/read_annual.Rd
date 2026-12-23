@@ -4,7 +4,7 @@
 \alias{read_annual}
 \title{Annual snow metrics of the sampled pixels}
 \usage{
-read_annual(ls, series = c("combined", "recon", "model"))
+read_annual(ls, series = c("combined", "recon", "model"), reliable = TRUE)
 }
 \arguments{
 \item{ls}{A landscape after \code{\link[=fit_snow_model]{fit_snow_model()}} (and \code{\link[=reconstruct_snow]{reconstruct_snow()}}).}
@@ -14,6 +14,10 @@ model-only hindcast in the other years, the hindcast shifted per pixel by its me
 the reconstruction in the years both exist, so the series has no step where the images begin;
 \code{"recon"}: the reconstruction only; \code{"model"}: the model-only series of all years (consistent
 through time, but not anchored to the images).}
+
+\item{reliable}{TRUE (default): values that \code{\link[=assess_reliability]{assess_reliability()}} found unreliable are NA (the
+hindcast of a metric the model cannot reproduce, reconstruction years without the images to carry
+it, onset and melt-out where the snow comes and goes); FALSE: everything.}
 }
 \value{
 A data frame: \code{pix}, \code{hyear} (hydrological year, named by the year it ends in), \code{sdd}

@@ -176,8 +176,10 @@ reconstruct_snow <- function(ls) {
   utils::write.csv(mt, rpath(ls, "diagnostics", "skill_melt_timing.csv"), row.names = FALSE)
   msg("Model melt-out against the reconstruction (out-of-fold), by melt timing: %s",
       paste(sprintf("%s MAE %.1f d, r %.2f", mt$melt_timing, mt$mae_sdd, mt$r_anomaly), collapse = "; "))
-  invisible(mark_done(ls, "reconstruction", pixel_sd = acb$sd[["pixel"]], ell_scale = acb$ell_scale,
-                      n_removed = if (is.null(removed)) 0L else nrow(removed)))
+  ls <- mark_done(ls, "reconstruction", pixel_sd = acb$sd[["pixel"]], ell_scale = acb$ell_scale,
+                  n_removed = if (is.null(removed)) 0L else nrow(removed))
+  assess_reliability(ls)
+  invisible(ls)
 }
 
 # ---- per-year jobs (run on separate R processes; they use only the helpers listed in par_jobs) ------

@@ -245,6 +245,14 @@ kinos_defaults <- function() list(
               sea_min_km2 = 10,             # water areas this large (or reaching the raster edge) count as sea for the distance predictor
               sea_polygons = NULL,          # optional sea polygons or coastline (file or sf) when the sea lies outside the raster
               sea_max_km = 50),             # the distance predictor is capped here
+  # assess_reliability(): which outputs are reported. The daily model is reliable for a metric when the
+  # yearly anomalies of its out-of-fold metric correlate with the image-pinned reconstruction at least
+  # min_model_r (over >= min_eval_years years); otherwise no hindcast, and the reconstruction only where
+  # images bracket the melt (onset) within max_bracket_days, snow days only in years with >= scd_min_scenes
+  # scenes. Onset and melt-out are left out where more than max_ephemeral_share of the landscape is ephemeral.
+  reliability = list(enabled = TRUE, min_model_r = 0.7, min_eval_years = 8, max_bracket_days = 20,
+                     scd_min_scenes = 12, min_dense_share = 0.75, max_ephemeral_share = 0.5,
+                     drop_ephemeral_pixels = FALSE),
   threads = max(1L, min(8L, parallel::detectCores(), na.rm = TRUE)),
   seed = 1L
 )

@@ -43,7 +43,11 @@ map_snow <- function(ls, method = NULL, n_components = NULL, years = NULL) {
   yrs <- sort(unique(an$hyear))
   Xn <- mp$X[mp$cells, , drop = FALSE]
   comp <- list()
+  yrs_all <- yrs
   for (v in mc$metrics) {
+    # only the years with values (assess_reliability() may have left a metric or years out)
+    yrs <- yrs_all[yrs_all %in% an$hyear[is.finite(an[[v]])]]
+    if (!length(yrs)) { msg("%s: no maps (left out: results/diagnostics/reliability.csv)", v); next }
     Y <- annual_matrix(an, v, yrs, mp$pixels$pix)
     k <- mp$ok_px
     P <- if (method == "per_year") {
@@ -237,6 +241,10 @@ map_trends <- function(ls, period = NULL, chunk = 50000L, sen = TRUE) {
 # the trend layers of map_trends() for one period (SpatRaster, attribute "period")
 trend_raster <- function(ls, period = NULL, chunk = 50000L, sen = TRUE) {
   if (!requireNamespace("lightgbm", quietly = TRUE)) stop("map_trends() needs the lightgbm package")
+  rel <- read_reliability(ls)
+  if (!is.null(rel) && !all(rel$metrics$model_ok & rel$metrics$season_ok))
+    stop("trend maps need melt-out, onset and snow days over the same years, and some are left out here ",
+         "(results/diagnostics/reliability.csv); the pixel trends are in results/pixel_trends.csv")
   f <- function(v) rfile(ls, "maps", paste0(v, "_annual.tif"))
   if (!all(file.exists(f(c("sdd", "onset", "scd"))))) stop("run map_snow() first")
   R <- lapply(stats::setNames(c("sdd", "onset", "scd"), c("sdd", "onset", "scd")), function(v) terra::rast(f(v)))

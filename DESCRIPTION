@@ -1,6 +1,6 @@
 Package: kinos
 Title: Fine-Scale Snow Monitoring, Hindcasting and Forecasting
-Version: 0.0.0.9001
+Version: 0.0.0.9002
 Authors@R:
     person("Pekka", "Niittynen", , "poniitty@gmail.com", role = c("aut", "cre"))
 Description: Reconstructs daily snow cover of a sample of 30 m pixels in a landscape from the

@@ -59,7 +59,9 @@ snow_trends <- function(ls, periods = NULL) {
   ll <- sf::st_coordinates(sf::st_transform(sf::st_as_sf(pixels[, c("x", "y")], coords = c("x", "y"), crs = info$crs), 4326))
   out <- data.frame(pix = pixels$pix, x = pixels$x, y = pixels$y, lon = ll[, 1], lat = ll[, 2],
                     elev = pixels$elev, design_w = pixels$design_w)
-  per_all <- utils::modifyList(lapply(src, function(d) range(d$hyear)), periods %||% list())
+  # the years that have values (assess_reliability() may have left some out)
+  per_all <- utils::modifyList(lapply(src, function(d) {
+    k <- is.finite(d$scd) | is.finite(d$sdd); range(d$hyear[if (any(k)) k else TRUE]) }), periods %||% list())
   thr <- ls$settings$trends$persistence %||% c(frequent = 0.2, perennial = 0.8)
   for (pn in names(src)) {
     per <- per_all[[pn]]
@@ -80,10 +82,11 @@ snow_trends <- function(ls, periods = NULL) {
     share <- ifelse(nobs > 0, colSums(Z, na.rm = TRUE) / pmax(nobs, 1), NA_real_)
     cls <- persistence_class(share, thr)
     sv <- survival_trend(Z, yrs, which(cls != "seasonal"))
-    out[[paste0("survive_", pn, "_share")]] <- share
+    no_sdd <- all(is.na(S))                 # melt-out left out (assess_reliability()): no survival either
+    out[[paste0("survive_", pn, "_share")]] <- if (no_sdd) NA_real_ else share
     out[[paste0("persistence_", pn)]] <- cls
-    out[[paste0("survive_", pn, "_trend")]] <- 100 * 10 * sv$ame
-    out[[paste0("survive_", pn, "_p")]] <- sv$p
+    out[[paste0("survive_", pn, "_trend")]] <- if (no_sdd) NA_real_ else 100 * 10 * sv$ame
+    out[[paste0("survive_", pn, "_p")]] <- if (no_sdd) NA_real_ else sv$p
     usable <- trend_usable(cls)
     # years without a lasting snow season (melt-out and onset undefined, snow days still counted):
     # timing trends would rest on the snowy years only, so they are left out where there are any
@@ -108,9 +111,11 @@ snow_trends <- function(ls, periods = NULL) {
       out[[paste0(nm, "_mk_z")]]   <- ifelse(ok, sn$mk_z, NA_real_)
       if (v == "sdd") out[[paste0(nm, "_method")]] <- ifelse(ok, tr$method, "persistent")
     }
-    wm <- function(v) stats::weighted.mean(out[[v]], out$design_w, na.rm = TRUE)
-    msg("%s %d-%d: mean trend melt-out %+.2f, onset %+.2f, snow days %+.2f d/decade", pn, min(yrs), max(yrs),
-        wm(paste0("sdd_", pn, "_trend")), wm(paste0("onset_", pn, "_trend")), wm(paste0("scd_", pn, "_trend")))
+    wm <- function(v) { x <- out[[v]]; if (!any(is.finite(x))) return("left out")
+      sprintf("%+.2f", stats::weighted.mean(x, out$design_w, na.rm = TRUE)) }
+    if (all(is.na(C)) && no_sdd) msg("%s: left out (assess_reliability())", pn) else
+      msg("%s %d-%d: mean trend melt-out %s, onset %s, snow days %s d/decade", pn, min(yrs), max(yrs),
+          wm(paste0("sdd_", pn, "_trend")), wm(paste0("onset_", pn, "_trend")), wm(paste0("scd_", pn, "_trend")))
     tab <- table(cls)
     if (any(cls != "seasonal", na.rm = TRUE))
       msg("  persistence: %s", paste(sprintf("%s %d", names(tab), as.integer(tab)), collapse = ", "))

@@ -63,6 +63,10 @@ map_summary <- function(ls, periods = list(c(1951, NA), c(1984, NA), c(2000, NA)
                         normal = c(1991, 2020), iav_period = c(2000, NA), controls_period = c(1984, NA),
                         min_decade_years = 5, melt_days = 60, sen = TRUE, chunk = 50000L) {
   check_landscape(ls)
+  if (!model_reliable(ls)) {
+    msg("%s: no summary map: it needs melt-out, onset and snow days and the model's weather response, and some are left out here (results/diagnostics/reliability.csv); the yearly maps are in results/maps/", ls$site_name)
+    return(invisible(NULL))
+  }
   f <- function(v) rfile(ls, "maps", paste0(v, "_annual.tif"))
   if (!all(file.exists(f(c("sdd", "onset", "scd"))))) stop("run map_snow() first")
   mets <- c("scd", "sdd", "onset")
