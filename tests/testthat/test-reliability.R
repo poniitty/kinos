@@ -1,3 +1,11 @@
+test_that("the image-thinning curve is made non-increasing and read for the images needed", {
+  expect_equal(decreasing_fit(c(0.5, 0.4, 0.45, 0.2), c(1, 1, 1, 1)), c(0.5, 0.425, 0.425, 0.2))
+  expect_equal(decreasing_fit(c(0.1, 0.1)), c(0.1, 0.1))
+  expect_equal(images_needed(c(0, 1, 2, 4), c(0.2, 0.1, 0.1, 0.1), 0.3), 0)
+  expect_true(is.na(images_needed(c(0, 4), c(0.6, 0.5), 0.3)))
+  expect_equal(images_needed(c(0, 1, 3), c(0.6, 0.4, 0.2), 0.3), 2, tolerance = 0.3)  # between 1 and 3 on log(k + 1)
+})
+
 test_that("transition brackets come from the last snowy and first snow-free image", {
   ob <- data.frame(pix = c(1, 1, 1, 1, 2, 2), hday = c(200, 230, 240, 260, 200, 250), y = c(1, 0.95, 0, 0, 1, 1))
   b <- transition_bracket(ob, 3, 123, 366, snow_first = TRUE)

@@ -57,6 +57,13 @@ kinos_summary <- function(ls) {
         if (!as.logical(rl$season_ok[i])) 0 else if (as.logical(rl$model_ok[i])) 2 else 1, "",
         description = paste0("2 all series, 1 reconstruction where images carry it (no hindcast), 0 left out: ", rl$reason[i]))
   }
+  is_ <- a(file.path("diagnostics", "image_sensitivity.csv"))
+  if (!is.null(is_)) {
+    add("reliability", "scd_rel_err_model_alone", is_$scd_rel_err_smooth[is_$k == 0], "share",
+        description = "image thinning: error of a year's snow days from the model alone / year-to-year SD (image_sensitivity())")
+    add("reliability", "images_needed_scd", is_$images_needed_scd[1], "images",
+        description = "image thinning: images a year needs for its snow days to be within 0.3 of the year-to-year SD (0: the model alone)")
+  }
   if (!is.null(ry)) add("reliability", "scd_years_kept_share", mean(as.logical(ry$scd_ok)), "share",
                         description = "image years with enough scenes for their snow days when the model is not reliable")
 

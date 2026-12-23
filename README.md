@@ -201,6 +201,16 @@ snow cover and their trends from 2008 on, from the images alone, and leaves out 
 the hindcast. `read_annual(ls, reliable = FALSE)` gives everything; the thresholds are the settings
 `reliability` (`reliability = list(enabled = FALSE)` switches the rules off).
 
+### How many images a year needs
+
+`image_sensitivity(ls)` (optional, about a minute) reconstructs the five best-observed years again
+from 1, 2, 4, 8 and 16 randomly chosen images (and from none: the model alone) on 400 sampled pixels,
+and shows how far each year's landscape snow days, melt-out and onset land from the full-image values,
+relative to their year-to-year variation. Where the model is good the curve starts low (Kilpisjarvi
+0.13 with no images); where it is not, it shows how many images a year needs (Kilimanjaro: 0.59 with
+none, 0.36 with 16). `results/diagnostics/image_sensitivity_years.csv` gives every image year the
+snow-day error expected from its number of images.
+
 ## Snow loss without warm air
 
 The pixel snowpacks melt by degree days and, where it helps, also by sunshine and dry air below 0 °C

@@ -15,6 +15,10 @@
 * `read_annual(reliable = TRUE)` applies the decisions, and so do the trends, maps, landscape snow
   tables, continuity and thermal exposure; `snow_sensitivity()` and `attribute_trends()` return nothing
   where the model is not reliable. Key numbers: section `reliability`.
+* New `image_sensitivity()`: the image-thinning test as a quick diagnostic (5 years, 400 pixels, 3
+  draws, parallel; about a minute per site instead of 10-35 for the full test it replicates). Error of a
+  year's landscape snow days, melt-out and onset against the number of images, a non-increasing fit,
+  the images a year needs, and the expected error of every image year.
 * Trends now run over the years that have values, and the survival trend is left out with melt-out.
 
 ## Snow loss without warm air, rarely snowy cells, and traceable runs (0.0.0.9001)
