@@ -58,6 +58,8 @@ kinos_summary <- function(ls) {
   if (!is.null(rl)) for (i in seq_len(nrow(rl))) {
     add("reliability", paste0(rl$metric[i], "_model_r"), rl$model_r[i], "r",
         description = "yearly anomalies, out-of-fold model vs image-pinned reconstruction")
+    if (!is.null(rl$image_r)) add("reliability", paste0(rl$metric[i], "_image_r"), rl$image_r[i], "r",
+        description = "the same against the images alone (middle of the melt or onset bracket)")
     add("reliability", paste0(rl$metric[i], "_reported"),
         if (!as.logical(rl$season_ok[i])) 0 else if (as.logical(rl$model_ok[i])) 2 else 1, "",
         description = paste0("2 all series, 1 reconstruction where images carry it (no hindcast), 0 left out: ", rl$reason[i]))
@@ -68,6 +70,16 @@ kinos_summary <- function(ls) {
         description = "image thinning: error of a year's snow days from the model alone / year-to-year SD (image_sensitivity())")
     add("reliability", "images_needed_scd", is_$images_needed_scd[1], "images",
         description = "image thinning: images a year needs for its snow days to be within 0.3 of the year-to-year SD (0: the model alone)")
+  }
+  st <- a(file.path("diagnostics", "sensor_trends.csv"))
+  if (!is.null(st)) for (i in seq_len(nrow(st))) {
+    v <- st$metric[i]; yy <- c(st$first[i], st$last[i])
+    add("reliability", paste0(v, "_images_minus_model_trend"), st$difference[i], "day/decade", "recon", yy[1], yy[2],
+        description = "trend of reconstruction minus out-of-fold model over the image years: a sensor effect or a change the weather does not explain")
+    add("reliability", paste0(v, "_images_minus_model_trend_se"), st$difference_se[i], "day/decade", "recon", yy[1], yy[2])
+    add("reliability", paste0(v, "_sensor_trend"), st$sensor_part[i], "day/decade", "recon", yy[1], yy[2],
+        description = "trend that differences between the sensors' snow labels could add (sensor_effects())")
+    add("reliability", paste0(v, "_sensor_trend_se"), st$sensor_part_se[i], "day/decade", "recon", yy[1], yy[2])
   }
   if (!is.null(ry)) add("reliability", "scd_years_kept_share", mean(as.logical(ry$scd_ok)), "share",
                         description = "image years with enough scenes for their snow days when the model is not reliable")
@@ -103,6 +115,17 @@ kinos_summary <- function(ls) {
   pt <- if (file.exists(fpt)) read_csv_any(fpt) else NULL
   if (!is.null(pt)) {
     wi <- w[match(pt$pix, px$pix)]
+    # SE of a landscape mean trend: from the scatter of the yearly landscape means, not from the pixels' SEs, which
+    # share the weather of the years
+    ann <- lapply(c(combined = "combined", recon = "recon"), function(sr) tryCatch(read_annual(ls, sr), error = function(e) NULL))
+    land_se <- function(v, sr, use) {
+      an <- ann[[sr]]; if (is.null(an)) return(NA_real_)
+      wp <- ifelse(use, wi, 0)[match(an$pix, pt$pix)]
+      k <- is.finite(an[[v]]) & (v == "scd" | an[[v]] < 367) & is.finite(wp) & wp > 0
+      if (!any(k)) return(NA_real_)
+      y <- tapply(an[[v]][k] * wp[k], an$hyear[k], sum) / tapply(wp[k], an$hyear[k], sum)
+      trend_dec(as.numeric(y), as.numeric(names(y)))[["se"]]
+    }
     for (sr in c("combined", "recon")) for (v in c("sdd", "onset", "scd")) {
       mc <- paste0(v, "_", sr, "_mean"); tc <- paste0(v, "_", sr, "_trend"); uc <- paste0(v, "_", sr, "_usable")
       if (!all(c(mc, tc) %in% names(pt))) next
@@ -112,6 +135,8 @@ kinos_summary <- function(ls) {
                           scd = "snow-covered days")[[v]])
       add("pixel_trends", paste0(v, "_trend"), stats::weighted.mean(pt[[tc]][use], wi[use], na.rm = TRUE), "day/decade", sr,
           description = "design-weighted mean of the pixel trends (pixels where the metric is usable)")
+      add("pixel_trends", paste0(v, "_trend_se"), land_se(v, sr, use), "day/decade", sr,
+          description = "standard error of the landscape mean trend (year-to-year scatter of the landscape means, AR(1))")
       tt <- pt[[tc]][use]
       add("pixel_trends", paste0(v, "_trend_p10"), stats::quantile(tt, 0.1, na.rm = TRUE), "day/decade", sr,
           description = "10th percentile of the pixel trends (within-landscape spread)")
@@ -143,6 +168,8 @@ kinos_summary <- function(ls) {
     add("landscape_snow", paste0(lt$metric[i], "_mean"), lt$mean[i], lt$unit[i], lt$series[i], lt$first[i], lt$last[i])
     add("landscape_snow", paste0(lt$metric[i], "_trend"), lt$trend_per_decade[i], paste0(lt$unit[i], "/decade"),
         lt$series[i], lt$first[i], lt$last[i])
+    add("landscape_snow", paste0(lt$metric[i], "_trend_se"), lt$se[i], paste0(lt$unit[i], "/decade"),
+        lt$series[i], lt$first[i], lt$last[i])
     if (!is.null(lt$sen_per_decade) && !grepl("^cover_", lt$metric[i]))
       add("landscape_snow", paste0(lt$metric[i], "_sen"), lt$sen_per_decade[i], paste0(lt$unit[i], "/decade"),
           lt$series[i], lt$first[i], lt$last[i], description = "Theil-Sen slope")
@@ -156,6 +183,10 @@ kinos_summary <- function(ls) {
           c(trend_acc_snowfall = "mm/decade", trend_acc_temperature = "degC/decade",
             trend_melt_warmth = "degree day/decade", trend_melt_radiation = "W m-2/decade")[v] |> unname() |> (\(u) if (is.na(u)) "" else u)(),
         cc$series, cc$first, cc$last)
+  ci <- a("climate_controls_summary_images.csv")
+  if (!is.null(ci)) for (v in c("r2", "winter_share", "temperature_share"))
+    add("climate_controls", paste0(v, "_images"), ci[[v]], "share", "images", ci$first, ci$last,
+        description = "the same from melt-out dates of the images alone (no part of the model in them)")
   ccr <- a("climate_controls_relations.csv")
   if (!is.null(ccr)) for (resp in c("winter_share", "temperature_share")) {
     r <- ccr[ccr$response == resp, ]

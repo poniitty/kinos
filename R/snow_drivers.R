@@ -40,8 +40,11 @@
 #' alone), response shapes (partial effects with 95 % bands over the 2-98 % range of each predictor, a
 #' word for the shape, and the raw pattern: weighted means of the response in bins of the predictor),
 #' concurvity. Partial effects are conditional on the other predictors; where predictors overlap a
-#' partial effect can differ from the raw pattern, even in sign. The p values of mgcv assume independent
-#' pixels and are optimistic.
+#' partial effect can differ from the raw pattern, even in sign. The bands and p values come from the
+#' spatial blocks (a block jackknife), because neighbouring pixels are alike: with independent pixels
+#' assumed, bands that should hold the true effect in 95 % of cases held it in 17-37 % in simulations
+#' (residuals correlated over 120-480 m), with the blocks in 83-91 %. Where residual patterns are wider
+#' than the blocks the bands are still too narrow: use a larger `block_m`.
 #'
 #' @param ls A landscape after [snow_trends()] (and [wind_climate()] for the weighted wind shelter).
 #' @param response `"typical"`, `"trend"`, `"sen"` or `"variability"`.
@@ -125,7 +128,9 @@ snow_drivers <- function(ls, response = c("typical", "trend", "sen", "variabilit
       alone <- tryCatch(summary(fit_w(terms[i], D, D$w))$dev.expl, error = function(e) NA)
       data.frame(response = rn, term = labels[i], unique_dev = dev_full - drop, alone_dev = alone)
     })) else data.frame(response = rn, term = labels, unique_dev = NA, alone_dev = NA)
-    imp <- merge(imp, term_table(sm, labels), by = "term", all.x = TRUE, sort = FALSE)
+    # neighbouring pixels are alike: covariance of the coefficients from whole blocks, for the bands and p values
+    bv <- block_vcov(m, D$w, D$block)
+    imp <- merge(imp, term_table(if (is.null(bv)) sm else block_summary(m, bv), labels), by = "term", all.x = TRUE, sort = FALSE)
     cm <- tryCatch(mgcv::concurvity(m, full = TRUE), error = function(e) NULL)
     if (!is.null(cm)) {
       cn <- sub("^s\\((.*)\\)$", "\\1", colnames(cm)); cn[cn == "east,north"] <- "location"
@@ -142,7 +147,7 @@ snow_drivers <- function(ls, response = c("typical", "trend", "sen", "variabilit
                                 cv_r2_location_only = cv[["location_only"]], weighted = has_se,
                                 tau = sqrt(tau2), mean_se = if (has_se) mean(D$se) else NA,
                                 predictors = paste(cont, collapse = ";"), row.names = NULL)
-    sh <- cbind(response = rn, kind = "partial", response_shapes(m, D, cont))
+    sh <- cbind(response = rn, kind = "partial", response_shapes(m, D, cont, bv))
     mg <- marginal_shapes(D, cont)
     if (!is.null(mg)) sh <- rbind(sh, cbind(response = rn, kind = "marginal", mg))
     out_imp[[rn]] <- imp; out_sh[[rn]] <- sh; models[[rn]] <- m
@@ -321,8 +326,9 @@ block_cv <- function(D, terms, labels, folds, fit_w, k_spatial = 10) {
   }, numeric(1))
 }
 
-response_shapes <- function(m, D, cont) {
+response_shapes <- function(m, D, cont, bv = NULL) {
   base <- as.data.frame(lapply(D[, c(cont, "east", "north"), drop = FALSE], stats::median))
+  q <- if (is.null(bv)) 1.96 else stats::qt(0.975, bv$n_blocks - 1)
   out <- list()
   for (v in cont) {
     g <- seq(stats::quantile(D[[v]], 0.02), stats::quantile(D[[v]], 0.98), length.out = 50)
@@ -330,11 +336,40 @@ response_shapes <- function(m, D, cont) {
     pt <- stats::predict(m, nd, type = "terms", se.fit = TRUE)
     cl <- grep(paste0("^s\\(", v, "\\)$"), colnames(pt$fit), value = TRUE)
     if (!length(cl)) next
-    out[[v]] <- data.frame(term = v, x = g, effect = pt$fit[, cl], lo = pt$fit[, cl] - 1.96 * pt$se.fit[, cl],
-                           hi = pt$fit[, cl] + 1.96 * pt$se.fit[, cl])
+    se <- pt$se.fit[, cl]
+    if (!is.null(bv)) {
+      # the SE of the block covariance, but never below mgcv's for independent pixels
+      sm <- m$smooth[[which(vapply(m$smooth, function(x) identical(x$term, v), logical(1)))[1]]]
+      j <- sm$first.para:sm$last.para
+      X <- stats::predict(m, nd, type = "lpmatrix")[, j, drop = FALSE]
+      se <- pmax(se, sqrt(pmax(rowSums((X %*% bv$V[j, j, drop = FALSE]) * X), 0)))
+    }
+    out[[v]] <- data.frame(term = v, x = g, effect = pt$fit[, cl], lo = pt$fit[, cl] - q * se,
+                           hi = pt$fit[, cl] + q * se)
   }
   do.call(rbind, out)
 }
+
+# Covariance of the coefficients of a weighted additive model (Gaussian, mgcv) whose residuals are alike
+# within spatial blocks: the block jackknife (coefficients without each block in turn, exact without
+# refitting for given smoothing parameters), plus the smoothing bias as in mgcv's Bayesian covariance
+# (Vp - Ve). With independent pixels assumed, 95 % bands of partial effects held the simulated truth in
+# only 17-37 % of cases (residuals correlated over 120-480 m, 10 000 pixels, 48 blocks of 1 km); with this
+# covariance in 83-91 %. NULL with fewer than 5 blocks. (Also in the ruska package.)
+block_vcov <- function(m, w, block) {
+  ix <- split(seq_along(block), block); G <- length(ix)
+  B <- m$Vp / m$sig2                                # inverse of the penalised system X'WX + S
+  P <- tryCatch(solve(B), error = function(e) NULL)
+  if (G < 5 || is.null(P)) return(NULL)
+  X <- stats::predict(m, type = "lpmatrix"); r <- as.numeric(m$y - m$fitted.values)
+  d <- vapply(ix, function(i) {
+    Xw <- X[i, , drop = FALSE] * w[i]; u <- crossprod(Xw, r[i])
+    tryCatch(solve(P - crossprod(Xw, X[i, , drop = FALSE]), u, tol = 1e-10), error = function(e) B %*% u)[, 1]
+  }, numeric(ncol(X)))
+  list(V = tcrossprod(d) * (G - 1) / G + (m$Vp - m$Ve), n_blocks = G)
+}
+# mgcv's summary with the block covariance (tests of the terms)
+block_summary <- function(m, bv) { m$Vp <- m$Ve <- bv$V; summary(m) }
 
 marginal_shapes <- function(D, cont, bins = 10) {
   wm <- function(y, w) sum(w * y) / sum(w)
@@ -346,7 +381,11 @@ marginal_shapes <- function(D, cont, bins = 10) {
     g <- cut(D[[v]], br, include.lowest = TRUE)
     st <- do.call(rbind, lapply(split(seq_len(nrow(D)), g, drop = TRUE), function(i) {
       m <- wm(D$y[i], D$w[i]); ne <- sum(D$w[i])^2 / sum(D$w[i]^2)
-      c(m = m, se = sqrt(sum(D$w[i] * (D$y[i] - m)^2) / sum(D$w[i]) / max(ne - 1, 1)))
+      se <- sqrt(sum(D$w[i] * (D$y[i] - m)^2) / sum(D$w[i]) / max(ne - 1, 1))
+      # pixels of a block are alike: the SE of the mean from the blocks' sums
+      b <- rowsum(D$w[i] * (D$y[i] - m), D$block[i])[, 1]
+      if (length(b) > 1) se <- max(se, sqrt(sum(b^2) * length(b) / (length(b) - 1)) / sum(D$w[i]))
+      c(m = m, se = se)
     }))
     xm <- tapply(D[[v]], g, stats::median)
     res[[v]] <- data.frame(term = v, x = as.numeric(xm[rownames(st)]), effect = st[, "m"] - mu,

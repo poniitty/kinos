@@ -285,7 +285,12 @@ read_cds_nc <- function(f) {
 hourly_to_daily <- function(h, lon) {
   h <- h[order(h$time), , drop = FALSE]
   h <- h[!duplicated(h$time), , drop = FALSE]
-  for (v in intersect(c("tp", "ssrd"), names(h))) h[[v]] <- deaccumulate(h$time, h[[v]])
+  # both come from one product with one convention, which the radiation shows without doubt; precipitation
+  # alone can leave it open where showers are rare
+  acc <- c(ssrd = FALSE, tp = FALSE)
+  for (v in intersect(names(acc), names(h))) acc[[v]] <- isTRUE(is_accumulated(h$time, h[[v]]))
+  if (acc[["ssrd"]] && "tp" %in% names(h)) acc[["tp"]] <- TRUE
+  for (v in names(acc)[acc]) h[[v]] <- deaccumulate(h$time, h[[v]])
   off <- round(lon / 15) * 3600
   # an accumulation stamped at t covers the hour before t; place it in the middle of that hour
   day_inst <- as.Date(h$time + off, tz = "UTC")
@@ -339,16 +344,20 @@ hourly_wind_daily <- function(h, lon) {
   out[as.numeric(n) >= 24, , drop = FALSE]
 }
 
-# Hourly amounts from a series that may be accumulated from 00 UTC: such a series rises within the
-# UTC day and drops at 01 UTC. Hourly amounts are left as they are.
-deaccumulate <- function(time, x) {
+# Does an hourly series come accumulated from 00 UTC? Such a series never falls within the UTC day and
+# sometimes rises; hourly amounts fall as often as they rise (constant amounts, as in made-up data, never
+# rise). NA with fewer than 48 hours to judge from.
+is_accumulated <- function(time, x) {
   hr <- as.integer(format(time, "%H", tz = "UTC"))
   dx <- c(NA, diff(x))
   inside <- hr >= 2 & !is.na(dx) & x > 0
-  # accumulated: never falls within the UTC day and often rises (an hourly series of constant or
-  # varying amounts fails one of the two)
-  if (sum(inside) < 48 || mean(dx[inside] >= -1e-9) < 0.98 || mean(dx[inside] > 1e-12) < 0.3) return(x)
-  out <- dx
+  if (sum(inside) < 48) return(NA)
+  mean(dx[inside] >= -1e-9) >= 0.98 && mean(dx[inside] > 1e-12) >= 0.02
+}
+# Hourly amounts from a series accumulated from 00 UTC
+deaccumulate <- function(time, x) {
+  hr <- as.integer(format(time, "%H", tz = "UTC"))
+  out <- c(NA, diff(x))
   out[hr == 1] <- x[hr == 1]                                          # first hour of the UTC day
   pmax(out, 0)
 }
