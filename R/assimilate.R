@@ -75,22 +75,18 @@ reconstruct_snow <- function(ls) {
   }
   acb <- ac_for(k_best)
   msg("Pixel SD %.2f, time-scale multiplier %.2f", acb$sd[["pixel"]], acb$ell_scale)
-  # at the edge of the grid: warn only if the edge setting is clearly (> 1 %) better than its neighbour inside
+  # at the edge of the grid: warn only if the edge setting is clearly (> 1 %) better than the best one inside
   if (nrow(configs) > 1) {
     cb <- crit$brier[match(seq_len(nrow(configs)), crit$k)]
-    edge_gain <- function(v, vals, other, other_v) {
-      if (length(vals) < 2 || !(v %in% range(vals))) return(0)
-      sv <- sort(vals); nb <- if (v == sv[1]) sv[2] else sv[length(sv) - 1]
-      k_nb <- which(configs[[other]] == other_v & configs[[if (other == "ell_scale") "pixel_sd" else "ell_scale"]] == nb)
-      if (!length(k_nb)) return(0)
-      1 - min(crit$brier) / cb[k_nb[1]]
+    edge_gain <- function(par, v) {
+      if (length(unique(configs[[par]])) < 2 || !(v %in% range(configs[[par]]))) return(0)
+      1 - min(cb) / min(cb[configs[[par]] != v])          # against the best setting inside the grid
     }
-    g <- max(edge_gain(acb$sd[["pixel"]], unique(configs$pixel_sd), "ell_scale", acb$ell_scale),
-             edge_gain(acb$ell_scale, unique(configs$ell_scale), "pixel_sd", acb$sd[["pixel"]]))
+    g <- max(edge_gain("pixel_sd", acb$sd[["pixel"]]), edge_gain("ell_scale", acb$ell_scale))
     if (g > 0.01)
-      warning(sprintf("The tuned assimilation setting is at the edge of the grid and %.1f %% better than its neighbour ", 100 * g),
+      warning(sprintf("The tuned assimilation setting is at the edge of the grid and %.1f %% better than the best one inside it ", 100 * g),
               "(tune_pixel_sd, tune_ell_scale): consider widening it", call. = FALSE)
-    else if (g > 0) msg("  (at the edge of the grid, but only %.2f %% better than its neighbour inside: the score has levelled off)", 100 * g)
+    else if (g > 0) msg("  (at the edge of the grid, but only %.2f %% better than the best setting inside: the score has levelled off)", 100 * g)
   }
 
   # ---- final fit per year with all observations
@@ -116,7 +112,7 @@ reconstruct_snow <- function(ls) {
     dev <- do.call(rbind, lapply(res, function(a) data.frame(hyear = a$hyear[1],
       d_sdd = mean(pmin(a$sdd_raw, 367) - pmin(a$sdd_model, 367), na.rm = TRUE),
       d_scd = mean(a$scd - a$scd_model, na.rm = TRUE))))
-    rz <- function(v) (v - stats::median(v, na.rm = TRUE)) / max(1.4826 * stats::mad(v, na.rm = TRUE), 1)
+    rz <- function(v) (v - stats::median(v, na.rm = TRUE)) / max(stats::mad(v, na.rm = TRUE), 1)   # mad() is on the scale of an SD
     dev$z <- pmax(abs(rz(dev$d_sdd)), abs(rz(dev$d_scd)), na.rm = TRUE)
     flagged <- dev$z > qc$z & (abs(dev$d_sdd) > qc$min_days | abs(dev$d_scd) > qc$min_days)
     cand_years <- dev$hyear[flagged %in% TRUE]
@@ -241,7 +237,7 @@ par_jobs <- function(jobs, fun, threads = 1, ...) {
   env <- new.env(parent = globalenv())
   for (h in helpers) { f <- get(h, envir = ns); environment(f) <- globalenv(); assign(h, f, envir = env) }
   environment(fun) <- globalenv()
-  cl <- parallel::makeCluster(threads)
+  cl <- start_workers(threads)
   on.exit(parallel::stopCluster(cl), add = TRUE)
   parallel::clusterExport(cl, helpers, envir = env)
   parallel::parLapplyLB(cl, jobs, fun, ...)

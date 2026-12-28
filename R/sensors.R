@@ -33,12 +33,23 @@
 #' treat these effects as known offsets of each observation: the daily model and the reconstruction
 #' describe the snow as Landsat 8 OLI would see it, and an ETM+ or TM observation is compared with that
 #' plus its sensor's offset. Run order: [fit_snow_model()], `sensor_effects()`, [fit_snow_model()]
-#' again, [reconstruct_snow()].
+#' again, [reconstruct_snow()] ([run_kinos()] does this by itself when the setting is on).
+#'
+#' **What the sensors can do to the trends.** After [reconstruct_snow()], the function also turns the level
+#' differences (unshrunk, with their standard errors) into days of melt-out and snow cover, through the
+#' slope of the model's logit at melt-out and onset, and into a trend, through the change of each sensor's
+#' share of the observations over the years (`sensor_part`). Beside it stand the trends of the
+#' reconstruction and of the out-of-fold model over the same years and the trend of their difference. No
+#' sensor enters the model's weather, so a clear difference is either a sensor effect or a change that the
+#' weather does not explain; compare it with `sensor_part`. At three test landscapes the sensors could add
+#' -0.2 (SE 0.4), +0.1 (0.2) and -0.1 (1.4) days per decade to melt-out trends of -2.2, -5.2 and +1.9.
 #'
 #' @param ls A landscape after [fit_snow_model()].
 #' @return The landscape, invisibly; `results/diagnostics/sensor_effects.csv` (per sensor group: raw
-#'   and shrunk `level` and `edge` with standard errors, chained to OLI, and the scenes used) and
-#'   `results/diagnostics/sensor_scene_effects.csv` (the level and edge slope of every scene).
+#'   and shrunk `level` and `edge` with standard errors, chained to OLI, and the scenes used),
+#'   `results/diagnostics/sensor_scene_effects.csv` (the level and edge slope of every scene) and, after
+#'   [reconstruct_snow()], `results/diagnostics/sensor_trends.csv` (days per decade, for melt-out and snow
+#'   days: trends of the reconstruction, of the model and of their difference, and the sensors' part).
 #' @export
 sensor_effects <- function(ls) {
   check_landscape(ls)
@@ -49,6 +60,10 @@ sensor_effects <- function(ls) {
   obs$p <- oof_probability(ls, obs)
   d <- obs[!is.na(obs$p) & obs$p > 0.1 & obs$p < 0.9, ]
   S <- scene_effects(d, sm$sensor_min_scene_obs)
+  if (is.null(S)) {
+    msg("%s: no scene with at least %d observations in the snow transition: sensors not compared", ls$site_name, sm$sensor_min_scene_obs)
+    return(invisible(ls))
+  }
   pairs <- sm$sensor_pairs
   E <- do.call(rbind, lapply(names(pairs), function(nm) {
     pr <- pairs[[nm]]
@@ -79,7 +94,73 @@ sensor_effects <- function(ls) {
     msg("  %s vs %s (%s; %d / %d scenes): level %+.2f (SE %s) -> %+.2f, edge %+.2f per 10 d (SE %s) -> %+.2f (logit, chained to OLI)",
         E$group[k], E$ref[k], E$years[k], E$n_scenes[k], E$n_ref[k], E$level_raw[k], format(round(E$level_se[k], 2)),
         E$level[k], E$edge_raw[k], format(round(E$edge_se[k], 2)), E$edge[k])
+  tr <- sensor_trends(ls, E, obs)
+  if (!is.null(tr)) {
+    utils::write.csv(tr, rpath(ls, "diagnostics", "sensor_trends.csv"), row.names = FALSE)
+    for (k in seq_len(nrow(tr)))
+      msg("  %s %d-%d: trend of the images %+.1f, of the weather model %+.1f, difference %+.2f (SE %.2f) d/decade; sensor differences may add %+.2f (SE %s)",
+          if (tr$metric[k] == "sdd") "melt-out" else "snow days", tr$first[k], tr$last[k], tr$recon_trend[k], tr$model_trend[k],
+          tr$difference[k], tr$difference_se[k], tr$sensor_part[k], format(round(tr$sensor_part_se[k], 2)))
+  }
   invisible(mark_done(ls, "sensor_effects", groups = E$group))
+}
+
+# What the sensor differences can do to the trends of the reconstruction. A sensor whose labels show more
+# snow than OLI's (level b > 0, logit) puts melt-out b / slope days later and onset b / slope days earlier,
+# with the slope of the model's logit per day at melt-out and onset; as the sensors' shares of the
+# transition observations change over the years, this becomes a trend (h: change of a sensor's share per
+# decade). The raw levels are used (chained to OLI; minus what the sensor correction already takes out), so that a
+# difference too uncertain to be corrected still shows in the standard error. Beside it: the trends of the
+# reconstruction and of the out-of-fold model over the same years. The model has no sensor in it, so a
+# difference between the two is either a sensor effect or a change that the weather does not explain.
+sensor_trends <- function(ls, E, obs) {
+  fr <- rfile(ls, "annual_recon.csv.gz")
+  if (!file.exists(fr) || season_of(ls)$regime == "aseasonal") return(NULL)
+  px <- read_pixels(ls); w <- design_weights(px)
+  an <- read_csv_any(fr); an$w <- w[match(an$pix, px$pix)]
+  yrs <- sort(unique(an$hyear))
+  # slope of the model's logit (per day) at melt-out and onset
+  sl <- do.call(rbind, lapply(yrs[unique(round(seq(1, length(yrs), length.out = 8)))], function(y) {
+    E0 <- readRDS(lpath(ls, "curves", sprintf("curve_%d.rds", y))) / 100
+    E0 <- E0[unique(round(seq(1, nrow(E0), length.out = min(400, nrow(E0))))), , drop = FALSE]
+    m <- annual_metrics(stats::plogis(E0), ls$settings$metrics$min_run_days, start_month = season_of(ls)$start)
+    at <- function(day, sgn) vapply(seq_len(nrow(E0)), function(i) {
+      k <- day[i]; if (!is.finite(k) || k < 6 || k > ncol(E0) - 5) return(NA_real_)
+      sgn * (E0[i, k + 5] - E0[i, k - 5]) / 10
+    }, 0)
+    cbind(melt = at(m$sdd, -1), onset = at(m$onset, 1))
+  }))
+  sl <- pmax(apply(sl, 2, stats::median, na.rm = TRUE), 0.05)
+  # yearly shares of the sensors among the observations in the spring and autumn transition
+  o <- obs[!is.na(obs$p) & obs$p > 0.1 & obs$p < 0.9, ]
+  dec <- (yrs - mean(yrs)) / 10
+  h <- function(k) vapply(E$group, function(g) {
+    s <- tapply(o$w[k] * (o$grp[k] == g), factor(o$hyear[k], yrs), sum) / tapply(o$w[k], factor(o$hyear[k], yrs), sum)
+    ok <- is.finite(s); if (sum(ok) < 8) return(NA_real_)
+    stats::coef(stats::lm(as.numeric(s)[ok] ~ dec[ok]))[[2]]
+  }, 0)
+  hm <- h(o$hday > 182); ho <- h(o$hday <= 182)
+  # each estimated difference (group against its reference) enters the group itself and all groups chained to it
+  own <- function(g) { r <- g; repeat { ref <- E$ref[E$group == r[length(r)]]; if (!length(ref) || !(ref %in% E$group)) break; r <- c(r, ref) }; r }
+  chain <- vapply(E$group, function(d) as.numeric(vapply(E$group, function(g) d %in% own(g), TRUE)), numeric(nrow(E)))   # group x difference
+  applied <- if (isTRUE(utils::modifyList(kinos_defaults()$model, ls$settings$model)$sensor_correction)) E$level else 0
+  part <- function(H) {                               # H: d(trend) / d(level) per group, days per decade per logit
+    if (all(is.na(H))) return(c(NA_real_, NA_real_))
+    H[is.na(H)] <- 0
+    c(sum(H * (drop(chain %*% E$level_raw) - applied)),
+      sqrt(sum((drop(H %*% chain) * E$level_se)^2, na.rm = !anyNA(E$level_se[drop(H %*% chain) != 0]))))
+  }
+  series <- function(v, vm) {
+    k <- is.finite(an[[v]]) & is.finite(an[[vm]]) & (v == "scd" | (an[[v]] < 367 & an[[vm]] < 367))
+    f <- function(x) as.numeric((tapply(x[k] * an$w[k], factor(an$hyear[k], yrs), sum) / tapply(an$w[k], factor(an$hyear[k], yrs), sum)))
+    r <- f(an[[v]]); m <- f(an[[vm]])
+    a <- trend_dec(r, yrs); b <- trend_dec(m, yrs); d <- trend_dec(r - m, yrs)
+    data.frame(recon_trend = a[["trend"]], recon_se = a[["se"]], model_trend = b[["trend"]], model_se = b[["se"]],
+               difference = d[["trend"]], difference_se = d[["se"]])
+  }
+  pm <- part(hm / sl[["melt"]]); ps <- part(hm / sl[["melt"]] + ho / sl[["onset"]])
+  rbind(data.frame(metric = "sdd", first = min(yrs), last = max(yrs), series("sdd", "sdd_model"), sensor_part = pm[1], sensor_part_se = pm[2]),
+        data.frame(metric = "scd", first = min(yrs), last = max(yrs), series("scd", "scd_model"), sensor_part = ps[1], sensor_part_se = ps[2]))
 }
 
 # Per scene: level and edge slope of its transition observations against the model (quasi-binomial,
@@ -88,11 +169,13 @@ sensor_effects <- function(ls) {
 scene_effects <- function(d, min_obs = 30) {
   d$eta <- stats::qlogis(pmin(pmax(d$p, 1e-4), 1 - 1e-4)); d$y <- pmin(pmax(d$y, 0), 1)
   out <- lapply(split(d, d$scene), function(g) {
-    if (nrow(g) < min_obs || stats::sd(g$exz) < 0.05) return(NULL)
-    f <- tryCatch(suppressWarnings(stats::glm(y ~ exz, family = stats::quasibinomial(), offset = eta, weights = w, data = g)),
+    if (nrow(g) < min_obs) return(NULL)
+    ed <- stats::sd(g$exz) >= 0.05        # smooth snow patterns: no late or early patches to compare, level only
+    f <- tryCatch(suppressWarnings(stats::glm(if (ed) y ~ exz else y ~ 1, family = stats::quasibinomial(), offset = eta, weights = w, data = g)),
                   error = function(e) NULL)
     if (is.null(f) || !f$converged) return(NULL)
-    data.frame(scene = g$scene[1], grp = g$grp[1], hyear = g$hyear[1], n = nrow(g), a = stats::coef(f)[[1]], g = stats::coef(f)[[2]])
+    data.frame(scene = g$scene[1], grp = g$grp[1], hyear = g$hyear[1], n = nrow(g), a = stats::coef(f)[[1]],
+               g = if (ed) stats::coef(f)[[2]] else NA_real_)
   })
   do.call(rbind, out)
 }

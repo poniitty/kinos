@@ -47,6 +47,32 @@ test_that("the analyses and the summary run on a synthetic landscape", {
   con <- gzfile(fr, "w"); utils::write.csv(rc0, con, row.names = FALSE); close(con)
   ls <- suppressMessages(snow_trends(ls))
 
+  # one sensor only: nothing to compare, but the trends of images and model stand beside each other
+  suppressMessages(sensor_effects(ls))
+  st <- read.csv(file.path(ls$dir, "results", "diagnostics", "sensor_trends.csv"))
+  expect_equal(st$metric, c("sdd", "scd"))
+  expect_equal(st$difference, st$recon_trend - st$model_trend, tolerance = 1e-6)
+  expect_true(all(st$sensor_part == 0) && all(is.na(st$sensor_part_se) | st$sensor_part_se == 0))
+  # a sensor whose labels show more snow (half of the scenes until 2003, none later) delays the melt of the
+  # early years: a trend towards earlier melt-out that is not real
+  fo <- file.path(ls$dir, "obs.rds"); fs2 <- file.path(ls$dir, "scenes.rds"); o0 <- readRDS(fo); s0 <- readRDS(fs2)
+  o <- o0; s2 <- s0; etm <- as.integer(format(as.Date(s2$date), "%Y")) <= 2003 & seq_len(nrow(s2)) %% 2 == 0
+  s2$file <- paste0(ifelse(etm, "LE07", "LC08"), substring(s2$file, 5))
+  k <- o$scene %in% s2$scene[etm]; o$y[k] <- pmin(1, o$y[k] + 0.25)
+  saveRDS(o, fo); saveRDS(s2, fs2)
+  l2 <- ls; l2$settings$model$sensor_pairs <- list(ETM = list(ref = "OLI", years = c(1995, 2003)))
+  l2$settings$model$sensor_min_scenes <- 3; l2$settings$model$sensor_min_scene_obs <- 5
+  suppressMessages(sensor_effects(l2))
+  se <- read.csv(file.path(ls$dir, "results", "diagnostics", "sensor_effects.csv"))
+  st <- read.csv(file.path(ls$dir, "results", "diagnostics", "sensor_trends.csv"))
+  expect_gt(se$level_raw[se$group == "ETM"], 0)
+  expect_true(st$sensor_part[st$metric == "sdd"] < 0 && all(st$sensor_part_se > 0))
+  saveRDS(o0, fo); saveRDS(s0, fs2); kinos:::save_landscape(ls)
+  # the model against the images alone
+  rl <- read.csv(file.path(ls$dir, "results", "diagnostics", "reliability.csv"))
+  expect_gt(rl$image_r[rl$metric == "sdd"], 0.5)
+  expect_true(is.na(rl$image_r[rl$metric == "scd"]))
+
   lsn <- suppressMessages(landscape_snow(ls))
   sca <- read.csv(gzfile(file.path(ls$dir, "results", "landscape_sca_daily.csv.gz")))
   expect_equal(min(sca$hyear), 1986); expect_equal(max(sca$hyear), 2006)
@@ -74,6 +100,10 @@ test_that("the analyses and the summary run on a synthetic landscape", {
   expect_true(nrow(cc$pixels) > 50)
   s <- cc$pixels$winter_share + cc$pixels$spring_share
   expect_true(all(abs(s - 1) < 1e-6))                    # Shapley shares add up to R2
+  ci <- suppressMessages(climate_controls(ls, "images", min_years = 6))
+  expect_true(file.exists(file.path(ls$dir, "results", "climate_controls_summary_images.csv")))
+  expect_equal(read.csv(file.path(ls$dir, "results", "climate_controls_summary.csv"))$series, "combined")
+  expect_null(suppressMessages(climate_controls(ls, "images", min_years = 100)))   # too few years: left out, no error
   ex <- suppressMessages(thermal_exposure(ls, "recon"))
   p <- ex$pixels
   expect_true(all(p$mean_gdd_free <= p$mean_gdd_all + 1e-6))
@@ -101,6 +131,9 @@ test_that("the analyses and the summary run on a synthetic landscape", {
   kn <- suppressMessages(kinos_summary(ls))
   expect_true(file.exists(file.path(ls$dir, "summary", "README.md")))
   expect_true("reliability" %in% kn$section)
+  expect_true(all(c("sdd_trend_se", "scd_trend_se") %in% kn$metric[kn$section == "pixel_trends"]))
+  expect_true(all(kn$value[kn$section == "pixel_trends" & grepl("trend_se$", kn$metric)] > 0))
+  expect_true(all(c("sdd_sensor_trend", "sdd_images_minus_model_trend", "sdd_image_r") %in% kn$metric))
 
   # where the model is not trusted and the snow comes and goes, the steps leave things out without failing
   ls_u <- ls; ls_u$settings$reliability <- list(min_model_r = 1.01, max_ephemeral_share = -1, scd_min_scenes = 19)

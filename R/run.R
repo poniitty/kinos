@@ -2,7 +2,8 @@
 #'
 #' Runs the steps in order and skips those already done (unless `redo`): [check_geolocation()]
 #' (Landsat, while the raw images exist), [sample_pixels()], [prepare_observations()], [get_weather()],
-#' [prepare_weather()], [fit_snow_model()], [reconstruct_snow()], [snow_trends()], [map_snow()] and the
+#' [prepare_weather()], [fit_snow_model()], [reconstruct_snow()], [snow_trends()], [sensor_effects()] (what
+#' sensor differences could add to the trends; Landsat), [map_snow()] and the
 #' analyses ([model_daily()], [landscape_snow()], [climate_controls()], [thermal_exposure()],
 #' [wind_climate()], [snow_drivers()], [snow_continuity()]) with their summary ([kinos_summary()]).
 #' Nothing is deleted; use [clean_kinos()] when all work on the data is done.
@@ -47,14 +48,26 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, sum
   if (todo("weather") || (!isFALSE(ls$settings$weather$wind) && ls$steps$weather$source %in% c("era5land", "era5") &&
                           !has_wind(ls))) ls <- get_weather(ls)
   if (todo("features")) ls <- prepare_weather(ls)
-  if (todo("model")) ls <- fit_snow_model(ls)
+  if (todo("model")) {
+    if (ls$sensor == "landsat" && isTRUE(ls$settings$model$sensor_correction)) {
+      # the sensors are compared with the help of a first model without the correction
+      ls0 <- ls; ls0$settings$model$sensor_correction <- FALSE
+      sensor_effects(fit_snow_model(ls0))
+    }
+    ls <- fit_snow_model(ls)
+  }
   if (todo("reconstruction")) ls <- reconstruct_snow(ls) else if (!is.null(ls$steps$reconstruction) &&
       !file.exists(lpath(ls, "reliability.rds")) && length(daily_years(ls, "recon"))) {
     # reconstructed before the reliability rules: assess, and redo what they change
     assess_reliability(ls)
     if (!isTRUE(redo)) redo <- union(redo, c("trends", "maps", "summary"))
   }
-  if (todo("trends")) ls <- snow_trends(ls)
+  if (todo("trends")) {
+    ls <- snow_trends(ls)
+    # what differences between the sensors could add to these trends (a diagnostic: never stops the run)
+    if (ls$sensor == "landsat") ls <- tryCatch(sensor_effects(ls), error = function(e) {
+      warning("sensor_effects(): ", conditionMessage(e), call. = FALSE); ls })
+  }
   if (maps && todo("maps")) ls <- map_snow(ls)
   if (analyses && todo("summary")) {
     if (!length(daily_years(ls, "recon"))) {      # landscapes reconstructed before the daily data were stored
@@ -65,6 +78,7 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, sum
     if (todo("model_daily")) ls <- model_daily(ls)
     landscape_snow(ls)
     climate_controls(ls)
+    climate_controls(ls, "images")
     thermal_exposure(ls, "recon")
     thermal_exposure(ls, "model")
     snow_continuity(ls, "recon", map = maps)      # before snow_drivers(): its typical continuity

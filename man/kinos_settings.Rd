@@ -31,7 +31,7 @@ split, weather memories, degree-day snowpacks, dewpoint and humidity (\code{dewp
 \item \code{assim}: anchoring of the model curves to the observations.
 \item \code{scene_qc}: removal of single uncorroborated scenes that drive a drastic anomaly year.
 \item \code{metrics}, \code{trends}, \code{maps}: annual metrics, trend periods, annual maps.
-\item \code{threads}, \code{seed}.
+\item \code{threads} (default: the CPUs of the session or computing job, at most 8), \code{seed}.
 }
 }
 \examples{

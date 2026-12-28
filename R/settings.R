@@ -15,7 +15,7 @@
 #' * `assim`: anchoring of the model curves to the observations.
 #' * `scene_qc`: removal of single uncorroborated scenes that drive a drastic anomaly year.
 #' * `metrics`, `trends`, `maps`: annual metrics, trend periods, annual maps.
-#' * `threads`, `seed`.
+#' * `threads` (default: the CPUs of the session or computing job, at most 8), `seed`.
 #'
 #' @param ... Settings to change, e.g. `n_random = 2000`, `weather = list(source = "era5")` or
 #'   `assim = list(sd = c(landscape = 1.5, cluster = 1, pixel = 0.8))`.
@@ -253,6 +253,6 @@ kinos_defaults <- function() list(
   reliability = list(enabled = TRUE, min_model_r = 0.7, min_eval_years = 8, max_bracket_days = 20,
                      scd_min_scenes = 12, min_dense_share = 0.75, max_ephemeral_share = 0.5,
                      drop_ephemeral_pixels = FALSE),
-  threads = max(1L, min(8L, parallel::detectCores(), na.rm = TRUE)),
+  threads = default_threads(),
   seed = 1L
 )

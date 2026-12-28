@@ -141,3 +141,36 @@ test_that("get_weather on landscapes writes their weather", {
   expect_equal(sum(w$cells$weight), 1)
   expect_output(print(w), "era5land")
 })
+
+test_that("accumulated precipitation is recognised where showers are rare and short", {
+  set.seed(1)
+  tm <- seq(as.POSIXct("2001-01-01 00:00", tz = "UTC"), by = "hour", length.out = 24 * 200)
+  hr <- as.integer(format(tm, "%H", tz = "UTC")); ud <- cumsum(hr == 1)
+  wet <- stats::runif(max(ud) + 1) < 0.3
+  tp <- ifelse(wet[ud + 1] & hr %in% 12:13, 0.004 * stats::runif(length(tm), 0.5, 1.5), 0)       # two hours, every third day
+  sw <- pmax(sin((hr - 4) / 12 * pi), 0) * (hr > 4 & hr < 16) * 2e6 * stats::runif(length(tm), 0.5, 1)
+  h <- data.frame(time = tm, t2m = 280, tp = tp, ssrd = sw)
+  a <- h; for (v in c("tp", "ssrd")) a[[v]] <- stats::ave(h[[v]], ud, FUN = cumsum)
+  expect_false(is_accumulated(tm, h$tp)); expect_false(is_accumulated(tm, h$ssrd))
+  expect_true(is_accumulated(tm, a$tp)); expect_true(is_accumulated(tm, a$ssrd))
+  x <- hourly_to_daily(h, lon = 37); y <- hourly_to_daily(a, lon = 37)
+  k <- intersect(x$date, y$date)
+  expect_equal(y$P[match(k, y$date)], x$P[match(k, x$date)], tolerance = 1e-3)
+  expect_equal(y$SW[match(k, y$date)], x$SW[match(k, x$date)], tolerance = 1e-3)
+  # hardly any rain: the radiation decides
+  h$tp <- ifelse(ud == 5 & hr == 12, 0.01, 0); a$tp <- stats::ave(h$tp, ud, FUN = cumsum)
+  expect_equal(sum(hourly_to_daily(a, lon = 37)$P), 10, tolerance = 1e-6)
+})
+
+test_that("diffuse share: short and long days have their own curves", {
+  # Erbs et al. (1982): kt 0.5, sunset hour angle below and above 81.4 degrees
+  expect_equal(diffuse_share(0.5, 60, 1), 0.5687, tolerance = 1e-3)
+  expect_equal(diffuse_share(0.5, 60, 172), 0.6083, tolerance = 1e-3)
+  expect_equal(diffuse_share(0.9, 69, 172), 0.175)
+  expect_true(all(diff(diffuse_share(seq(0.05, 0.7, 0.05), 69, 172)) < 0))
+})
+
+test_that("the job's CPUs set the default threads", {
+  expect_true(default_threads() >= 1 && default_threads() <= 8)
+  if (length(job_cpus())) expect_lte(default_threads(), length(job_cpus()))
+})

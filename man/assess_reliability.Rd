@@ -26,7 +26,13 @@ this function decides, per snow metric (melt-out \code{sdd}, \code{onset}, snow 
 where the images pin the metric down: melt-out and onset in pixel-years whose images bracket the
 transition within \code{max_bracket_days} (a confident snowy and a confident snow-free image on either
 side), snow days in the better-observed half of the years. The skill is the correlation of the
-landscape's yearly mean anomalies (model vs reconstruction); the model is reliable for a metric when
+landscape's yearly mean anomalies (model vs reconstruction). Within a bracket the reconstruction still
+leans on the model, which flatters this correlation a little; so the model is also compared with the
+images alone (\code{image_r}, \code{image_mae}: the middle of the bracket, with no part of the model in it). At
+Kilpisjarvi and Kosciuszko the melt-out agrees with the images as well as with the reconstruction (r 0.97
+and 0.86 against 0.98 and 0.90), the onset does not (0.20 and 0.55 against 0.63 and 0.95), partly
+because an image can catch an early snowfall that did not last: the onset is the least certain
+result. The model is reliable for a metric when
 it reaches \code{min_model_r} over at least \code{min_eval_years} years (with fewer years it cannot be judged
 and is kept). Where it is not, everything that rests on the model for that metric is left out: the
 model-only hindcast (\code{model} series and the years before the images in the \code{combined} series), its

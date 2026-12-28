@@ -6,7 +6,7 @@
 \usage{
 climate_controls(
   ls,
-  series = c("recon", "combined", "model"),
+  series = c("recon", "combined", "model", "images"),
   period = NULL,
   melt_days = 60,
   min_years = 15
@@ -15,7 +15,7 @@ climate_controls(
 \arguments{
 \item{ls}{A landscape after \code{\link[=reconstruct_snow]{reconstruct_snow()}}.}
 
-\item{series}{\code{"recon"}, \code{"combined"} or \code{"model"}.}
+\item{series}{\code{"recon"}, \code{"combined"}, \code{"model"} or \code{"images"}.}
 
 \item{period}{Optional \code{c(first, last)} hydrological years.}
 
@@ -61,5 +61,10 @@ quintiles of mean snow-cover duration and elevation.
 
 Series: \code{recon} (default) uses the image-anchored years only, which keeps the regression an empirical
 one; with \code{combined} or \code{model} the years before the images come from the daily model, which was
-itself fitted to the weather, so the relation partly reflects what the model learned.
+itself fitted to the weather, so the relation partly reflects what the model learned. The reconstruction
+leans on that model too where a year has few images; \code{images} leaves it out altogether: melt-out is the
+middle between the last snowy and the first snow-free image, in pixel-years where the two are at most
+\code{max_bracket_days} (setting \code{reliability}) apart. \code{\link[=run_kinos]{run_kinos()}} runs both; if the shares and coefficients
+agree, the controls are not an echo of the model (Kilpisjarvi: R2 0.71 and 0.68, temperature share 0.70
+and 0.65, melt warmth -6.7 and -6.8 days per SD). Its files end in \verb{_images}.
 }

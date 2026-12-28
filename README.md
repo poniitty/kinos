@@ -106,7 +106,7 @@ kn <- collect_summaries("<out_dir>")  # key numbers of many landscapes, long and
 se <- snow_sensitivity(ls, dT = 1, dP = 0.10)         # response to warmth and to snowfall, control index
 at <- attribute_trends(ls, period = c(1976, 2026))    # trends due to warming / precipitation change
 ad <- annual_drivers(ls)                              # model-free cross-check: melt-out ~ snowfall + warmth
-ls <- sensor_effects(ls)                              # TM / ETM+ / OLI-2 differences against OLI (diagnostic)
+ls <- sensor_effects(ls)                              # TM / ETM+ / OLI-2 differences and what they could add to trends (in run_kinos())
 ```
 
 Every output file, its variables, units and how to interpret them: [OUTPUTS.md](OUTPUTS.md).

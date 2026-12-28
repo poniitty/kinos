@@ -1,5 +1,44 @@
 # kinos (development version)
 
+## Review of the methods and the code (0.0.0.9003)
+
+* **Sensors and trends.** `run_kinos()` now runs `sensor_effects()` after the trends. Besides the
+  differences between the sensors' snow labels it reports what they can do to the trends
+  (`results/diagnostics/sensor_trends.csv`): the level differences in days of melt-out and snow cover,
+  times the change of each sensor's share of the observations, with standard errors, beside the trends
+  of the reconstruction, of the out-of-fold model and of their difference over the same years. At
+  Kilpisjarvi, Kosciuszko and Kilimanjaro the sensors could add -0.2 (SE 0.4), +0.1 (0.2) and -0.1 (1.4)
+  days per decade to melt-out trends of -2.2, -5.2 and +1.9. With `sensor_correction = TRUE`,
+  `run_kinos()` now makes the first model and the comparison by itself. Landscapes with smooth snow
+  patterns get a level difference too (before: nothing), and too few scenes no longer stop the function.
+* **The model against the images alone.** The reliability table has `image_r` and `image_mae`: the
+  out-of-fold model against the middle of the melt (onset) bracket, in which the model has no part.
+  Melt-out holds: r 0.97 at Kilpisjarvi and 0.86 at Kosciuszko (against the reconstruction 0.98 and
+  0.90). Onset does not: 0.20 and 0.55 (against 0.63 and 0.95), partly because an image can catch an early
+  snowfall that did not last. Take onset and its hindcast as the least certain result.
+  `climate_controls(series = "images")` does the same for the climate controls and is part of
+  `run_kinos()` (Kilpisjarvi: R2 0.68 against 0.71, the coefficients of melt warmth equal).
+* **Scene check after the fit.** The robust z of a year's deviation used a scale 1.48 times too large
+  (`1.4826 * mad()`, where `mad()` holds the factor already), so "z > 3" was z > 4.4. Now as documented:
+  more years are examined (at Kilpisjarvi and Kosciuszko one year each instead of none; no scene was removed).
+* **Accumulated precipitation.** ERA5-Land's gridded files give precipitation accumulated from 00 UTC. In
+  dry climates with short showers the test for this could fail, and the accumulations would have been summed
+  as hourly amounts (made-up example: 5100 instead of 410 mm a year). The convention is now read from the
+  radiation, which leaves no doubt.
+* **Bands of the driver models.** The 95 % bands and p values of `snow_drivers()` come from spatial blocks
+  (block jackknife). Bands for independent pixels held the true effect in 17-37 % of simulated cases with
+  spatially correlated residuals, the new ones in 83-91 %.
+* **Diffuse light.** `downscale_weather()` and `thermal_exposure()` use the relation of Erbs et al. (1982)
+  for long days where the day is long (before: the one for short days all year; diffuse share 0.04-0.08
+  too small in summer).
+* **Cores.** `threads` is by default the number of CPUs of the job (at most 8), not of the computing node,
+  and all worker processes start with one thread each and may use all CPUs of the job (on clusters that
+  bind OpenMP threads they could all end up on one core).
+* The tuning of the reconstruction warns only when the edge of the grid beats every setting inside it by
+  more than 1 %.
+* Key numbers: standard errors of the landscape trends (`*_trend_se`), sensor and image-only checks.
+* The package description no longer promises projections, which are not part of the package.
+
 ## Reliability rules: leave out what the images or the model cannot carry (0.0.0.9002)
 
 * New `assess_reliability()`, run by `reconstruct_snow()` (and by `run_kinos()` for landscapes

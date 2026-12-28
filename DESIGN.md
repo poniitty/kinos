@@ -68,7 +68,7 @@ year, ERA5 reference elevation) are stored in the landscape when they are first 
 | Annual series | (merging in 06/07) | `read_annual()` | none (reads the two tables) |
 | Trends | 06_trends.R | `snow_trends()` | `pixel_trends.csv` |
 | Maps | 07_maps.R, scd_trend_map.R | `map_snow()`, `map_trend()`, `mosaic_maps()` | `maps/*.tif` |
-| Projections | project_pixels.R | `project_snow(ls, weather)`, `delta_weather()` | `projection/<name>.csv` |
+| Projections (planned, not in the package) | project_pixels.R | `project_snow(ls, weather)`, `delta_weather()` | `projection/<name>.csv` |
 | Everything | slurm/run_cells.sh | `run_kinos()`, `kinos_status()` | |
 
 Later (from the full snowpix workflow): `validate_snow()` (withheld scenes and years, out-of-fold
@@ -116,7 +116,7 @@ R/
   metrics.R          annual melt-out / onset / snow-day sum, read_annual()
   trends.R           snow_trends() (incl. censored melt-out trend)
   maps.R             map_snow(), map_trend(), mosaic_maps()
-  projection.R       project_snow(), delta_weather()
+  projection.R       project_snow(), delta_weather() (planned, not in the package)
   run.R              run_kinos(), kinos_status()
   utils.R            dates and hydrological years, messages, file writing
 inst/extdata/        ERA5 / ERA5-Land invariant grids
