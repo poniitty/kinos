@@ -27,6 +27,14 @@ test_that("the analyses and the summary run on a synthetic landscape", {
   expect_equal(nrow(im$years), 12)
   ls <- suppressMessages(model_daily(ls))
   expect_true(length(daily_years(ls, "model")) >= 20)
+  # a new model and a new reconstruction do not keep the daily series of earlier ones
+  store_daily(ls$dir, "recon", 1950, P)                         # a year that had images in an earlier run
+  ls <- suppressMessages(fit_snow_model(ls))
+  expect_length(daily_years(ls, "model"), 0)
+  ls <- suppressMessages(reconstruct_snow(ls))
+  expect_equal(length(daily_years(ls, "recon")), 12)
+  ls <- suppressMessages(model_daily(ls))
+  expect_true(length(daily_years(ls, "model")) >= 20)
   ls <- suppressMessages(snow_trends(ls))
 
   # a pixel without a lasting snow season in any image year (coastal lowland) while all other pixels

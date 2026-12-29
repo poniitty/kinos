@@ -160,6 +160,7 @@ fit_snow_model <- function(ls, curves = TRUE) {
                bucket_full = bk_full$par, bucket_folds = fold_bk, bands = W$bands, z_ref = W$z_ref, lat = W$lat,
                weather_daily = W$daily, hydro_start_month = ssn$start, weather_settings = sw),
           lpath(ls, "model", "kit.rds"))
+  clear_daily(ls, "model")               # of an earlier model; model_daily() makes them again
 
   # ---- model curves and model-only annual metrics
   hy <- seq(W$years[1], W$years[2])

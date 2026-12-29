@@ -1,5 +1,11 @@
 # kinos (development version)
 
+## Repeated runs (0.0.0.9005)
+
+* `fit_snow_model()` and `reconstruct_snow()` remove the stored daily series of an earlier run (`daily/`). Before,
+  `model_daily()` found those of the earlier model and kept them, so that `landscape_snow()`, `thermal_exposure()` and
+  the continuity of the model series described the earlier model when a landscape was fitted again.
+
 ## Geolocation: snowman's check is enough (0.0.0.9004)
 
 * `snowman::locate_landsat()` 0.3.0 checks and corrects the geolocation of the scenes for all three packages.
