@@ -23,7 +23,9 @@ trend (\verb{survive_<series>_trend}, percentage points per decade, and \verb{_p
 }
 \description{
 Least-squares trends (days per decade) per pixel, with standard errors that allow for lag-1
-autocorrelation of the residuals, and beside them the robust Theil-Sen slope (median of all pairwise
+autocorrelation of the residuals (one value per landscape, series and metric, estimated from all pixels
+with its small-sample bias undone, as in the ruska package; the interval and z of the Theil-Sen slope
+are widened by the same factor), and beside them the robust Theil-Sen slope (median of all pairwise
 slopes between years; days per decade) with its 95 \% rank interval and the Mann-Kendall z: a few
 unusual years barely move it, so where the two differ, single years drive the least-squares trend.
 Melt-out of snow that survives the summer is recorded as 367 (a ceiling; the Sen slope treats it

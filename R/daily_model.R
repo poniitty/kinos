@@ -108,6 +108,11 @@ fit_snow_model <- function(ls, curves = TRUE) {
     stop("fold model shorter than the chosen number of rounds")
   }
   msg("Boosting rounds: %d (minimum of the mean validation curve)", n_rounds)
+  # every fold stops by itself, so the mean curve ends where the first fold stopped: if its minimum lies at
+  # that end, the other folds were still improving and the common number of rounds is cut short
+  if (which.min(mean_curve) >= L - 1L && L < sm$max_rounds && diff(range(lengths(curves_cv))) > sm$early_stop)
+    msg("  (the mean curve was still falling where the first fold stopped, at round %d; the folds stopped at rounds %s: a larger early_stop lets them agree)",
+        L, paste(lengths(curves_cv), collapse = ", "))
 
   # out-of-fold skill at the observations, against a baseline: the pixel's mean snow probability in that
   # calendar month in the training years (its climatology)

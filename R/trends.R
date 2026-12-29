@@ -1,7 +1,9 @@
 #' Trends of melt-out, onset and snow-day sum at the sampled pixels
 #'
 #' Least-squares trends (days per decade) per pixel, with standard errors that allow for lag-1
-#' autocorrelation of the residuals, and beside them the robust Theil-Sen slope (median of all pairwise
+#' autocorrelation of the residuals (one value per landscape, series and metric, estimated from all pixels
+#' with its small-sample bias undone, as in the ruska package; the interval and z of the Theil-Sen slope
+#' are widened by the same factor), and beside them the robust Theil-Sen slope (median of all pairwise
 #' slopes between years; days per decade) with its 95 % rank interval and the Mann-Kendall z: a few
 #' unusual years barely move it, so where the two differ, single years drive the least-squares trend.
 #' Melt-out of snow that survives the summer is recorded as 367 (a ceiling; the Sen slope treats it
@@ -104,7 +106,7 @@ snow_trends <- function(ls, periods = NULL) {
       out[[paste0(nm, "_trend")]]  <- ifelse(ok, 10 * tr$slope, NA_real_)
       out[[paste0(nm, "_se")]]     <- ifelse(ok, 10 * tr$se, NA_real_)
       out[[paste0(nm, "_usable")]] <- ok
-      sn <- sen_trend(M, yrs)
+      sn <- sen_trend(M, yrs, ac = tr$ac)
       out[[paste0(nm, "_sen")]]    <- ifelse(ok, 10 * sn$slope, NA_real_)
       out[[paste0(nm, "_sen_lo")]] <- ifelse(ok, 10 * sn$lo, NA_real_)
       out[[paste0(nm, "_sen_hi")]] <- ifelse(ok, 10 * sn$hi, NA_real_)
@@ -124,8 +126,14 @@ snow_trends <- function(ls, periods = NULL) {
   invisible(mark_done(ls, "trends", periods = per_all))
 }
 
-# vectorised OLS trends for each column of Y [years x units], SE allowing for lag-1 autocorrelation
-ols_trend <- function(Y, t) {
+# vectorised OLS trends for each column of Y [years x units], SE allowing for lag-1 autocorrelation of the
+# yearly residuals (good and bad years come in runs). The autocorrelation is estimated as in ruska
+# (pooled_ac1()): with the small-sample bias of residuals around a fitted line undone (Kendall 1954:
+# -(2 + 4 rho) / n; uncorrected, 43 years with rho 0.35 gave 95 % intervals that held the truth in 91 %
+# of simulated series, corrected 93 %), never negative, at most max_rho, and with `pool` as one value for
+# all units (the pixels of a landscape share the weather of a year; 40 years of one pixel cannot tell it).
+# Returns the slope, its SE, the years n and the autocorrelation used (ac, per unit).
+ols_trend <- function(Y, t, pool = ncol(Y) >= 20, max_rho = 0.7) {
   M  <- !is.na(Y); Y0 <- Y; Y0[!M] <- 0
   n  <- colSums(M)
   tm <- colSums(M * t) / n; ym <- colSums(Y0) / n
@@ -135,13 +143,19 @@ ols_trend <- function(Y, t) {
   slope <- colSums(TC * YC) / sxx
   R <- (YC - TC * matrix(slope, nrow(Y), ncol(Y), byrow = TRUE)) * M
   s2 <- colSums(R^2) / pmax(n - 2, 1)
-  r1 <- colSums(R[-1, , drop = FALSE] * R[-nrow(R), , drop = FALSE]) / pmax(colSums(R^2), 1e-12)
-  r1 <- pmin(pmax(r1, -0.9), 0.9)
-  neff <- pmin(pmax(n * (1 - r1) / (1 + r1), 3), n)
-  se <- sqrt(s2 / sxx * n / neff)
   bad <- n < 8 | sxx <= 0
+  num <- colSums(R[-1, , drop = FALSE] * R[-nrow(R), , drop = FALSE]); den <- colSums(R^2)
+  use <- !bad & is.finite(num) & is.finite(den) & den > 0
+  if (pool && any(use)) {
+    r1 <- rep(sum(num[use]) / sum(den[use]), ncol(Y)); nn <- rep(mean(n[use]), ncol(Y))
+  } else {
+    r1 <- num / pmax(den, 1e-12); nn <- n
+  }
+  r1 <- pmin(pmax(r1 + (2 + 4 * r1) / pmax(nn, 3), 0), max_rho)
+  r1[!is.finite(r1)] <- 0
+  se <- sqrt(s2 / sxx * (1 + r1) / (1 - r1))
   slope[bad] <- NA; se[bad] <- NA
-  list(slope = slope, se = se, n = n)
+  list(slope = slope, se = se, n = n, ac = r1)
 }
 
 # melt-out trend with right-censoring at the ceiling (Tobit) where some years are censored. Warnings of
@@ -165,7 +179,7 @@ censored_trend <- function(M, t, ceiling = 367, max_cens = 0.5) {
     }
     slope[j] <- b; se[j] <- sqrt(v); method[j] <- "censored"
   }
-  list(slope = slope, se = se, method = method, censored_share = cen / pmax(n, 1))
+  list(slope = slope, se = se, method = method, censored_share = cen / pmax(n, 1), ac = ols$ac)
 }
 
 # persistence class from the share of years the snow survived

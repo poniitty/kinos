@@ -27,7 +27,7 @@ trend_dec <- function(y, t) {
   if (sum(ok) < 8) return(c(trend = NA_real_, se = NA_real_, n = sum(ok), sen = NA_real_, sen_lo = NA_real_,
                             sen_hi = NA_real_, mk_z = NA_real_))
   r <- ols_trend(matrix(y, ncol = 1), t)
-  sn <- sen_trend(matrix(y[ok], ncol = 1), t[ok])
+  sn <- sen_trend(matrix(y[ok], ncol = 1), t[ok], ac = r$ac)
   c(trend = 10 * r$slope, se = 10 * r$se, n = r$n, sen = 10 * sn$slope, sen_lo = 10 * sn$lo, sen_hi = 10 * sn$hi,
     mk_z = sn$mk_z)
 }
@@ -291,6 +291,9 @@ lmg <- function(y, X) {
 #' of the years are not analysed). Per pixel:
 #' * coefficients in days of melt-out per standard deviation of each variable (`b_*`) and per unit
 #'   (`u_*`: per mm, per degree, per degree day, per W m-2);
+#' * `r2`, the year-to-year variance of melt-out that the four variables explain, and `r2_adj`, the same
+#'   adjusted for the number of predictors (four predictors explain a tenth of 43 years and nearly a third
+#'   of 15 years by chance; compare pixels, series and landscapes by `r2_adj`);
 #' * the share of the explained year-to-year variance due to each variable (Shapley / LMG decomposition,
 #'   `share_*`, summing to R2), and grouped: `winter_share` (accumulation period) against `spring_share`
 #'   (melt period), and `temperature_share` (accumulation temperature + melt warmth) against
@@ -367,7 +370,10 @@ climate_controls <- function(ls, series = c("recon", "combined", "model", "image
     u[use] <- f$coefficients[-1]
     L <- lmg(y, scale(Xo[, use, drop = FALSE])); shr[use] <- L$share
     tr <- trend_dec(s[ok], yrs[ok])
+    # in-sample R2 rises with the number of predictors per year (expected p / (n - 1) without any relation:
+    # 0.29 for four predictors and 15 years, 0.10 for 43); r2_adj takes that out
     res[[i]] <- data.frame(pix = px$pix[i], n_years = sum(ok), mean_sdd = mean(y), r2 = L$r2,
+                           r2_adj = 1 - (1 - L$r2) * (sum(ok) - 1) / max(sum(ok) - sum(use) - 1, 1),
                            t(setNames(u * sdx, paste0("b_", vars))), t(setNames(u, paste0("u_", vars))),
                            t(setNames(shr, paste0("share_", vars))),
                            t(setNames(ifelse(use, u * drv_trend[i, ], 0), paste0("contrib_", vars))),
@@ -401,7 +407,7 @@ climate_controls <- function(ls, series = c("recon", "combined", "model", "image
     do.call(rbind, lapply(sort(unique(g)), function(k) {
       j <- which(g == k); ww <- out$weight[j]; wm <- function(v) stats::weighted.mean(out[[v]][j], ww, na.rm = TRUE)
       data.frame(by = by, quintile = k, from = min(out[[by]][j]), to = max(out[[by]][j]), n_pixels = length(j),
-                 r2 = wm("r2"), winter_share = wm("winter_share"), temperature_share = wm("temperature_share"),
+                 r2 = wm("r2"), r2_adj = wm("r2_adj"), winter_share = wm("winter_share"), temperature_share = wm("temperature_share"),
                  precipitation_share = wm("precipitation_share"), radiation_share = wm("radiation_share"),
                  b_acc_snowfall = wm("b_acc_snowfall"), b_acc_temperature = wm("b_acc_temperature"),
                  b_melt_warmth = wm("b_melt_warmth"), b_melt_radiation = wm("b_melt_radiation"),
@@ -412,7 +418,7 @@ climate_controls <- function(ls, series = c("recon", "combined", "model", "image
   }))
   wm <- function(v) stats::weighted.mean(out[[v]], out$weight, na.rm = TRUE)
   summ <- data.frame(series = series, first = min(yrs), last = max(yrs), n_pixels = nrow(out),
-                     r2 = wm("r2"), winter_share = wm("winter_share"), temperature_share = wm("temperature_share"),
+                     r2 = wm("r2"), r2_adj = wm("r2_adj"), winter_share = wm("winter_share"), temperature_share = wm("temperature_share"),
                      precipitation_share = wm("precipitation_share"), radiation_share = wm("radiation_share"),
                      sdd_trend = wm("sdd_trend"), explained_trend = wm("explained_trend"),
                      t(sapply(vars, function(v) wm(paste0("contrib_", v)))) |> as.data.frame() |> stats::setNames(paste0("contrib_", vars)),
@@ -422,8 +428,8 @@ climate_controls <- function(ls, series = c("recon", "combined", "model", "image
   tag <- if (series == "images") "_images" else ""
   for (x in list(list(out, "pixels"), list(rel, "relations"), list(bins, "bins"), list(summ, "summary")))
     utils::write.csv(x[[1]], file.path(d, paste0("climate_controls_", x[[2]], tag, ".csv")), row.names = FALSE)
-  msg("%s: climate controls of melt-out (%s %d-%d, %d pixels): R2 %.2f; winter share %.2f, temperature share %.2f; trend %+.1f d/decade, explained %+.1f",
-      ls$site_name, series, min(yrs), max(yrs), nrow(out), summ$r2, summ$winter_share, summ$temperature_share,
+  msg("%s: climate controls of melt-out (%s %d-%d, %d pixels): R2 %.2f (adjusted %.2f); winter share %.2f, temperature share %.2f; trend %+.1f d/decade, explained %+.1f",
+      ls$site_name, series, min(yrs), max(yrs), nrow(out), summ$r2, summ$r2_adj, summ$winter_share, summ$temperature_share,
       summ$sdd_trend, summ$explained_trend)
   invisible(list(pixels = out, relations = rel, bins = bins, summary = summ))
 }
