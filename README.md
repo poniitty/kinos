@@ -59,10 +59,11 @@ share them. An existing archive of daily GeoTIFFs can be used instead (`get_weat
 
 kinos works on a snowman landscape folder `<snowman_dir>/<site>/`. It needs these snowman outputs:
 
-- the scene table;
+- the scene table, with the geolocation check of `snowman::locate_landsat()` (version 0.3.0 or later);
 - the classifications;
-- `snow_variables.tif` from `snowman::calc_snow_variables()`;
-- the raw images, as long as the geolocation check has not been run.
+- `snow_variables.tif` from `snowman::calc_snow_variables()`.
+
+The raw images are needed only at sites without that geolocation check (made with snowman 0.2.1 or earlier).
 
 kinos writes everything into the subfolder `kinos/`.
 
@@ -72,7 +73,7 @@ library(kinos)
 ls <- kinos_landscape("kilpisjarvi", snowman_dir = "/scratch/project/kinos", aoi = aoi,
                       settings = kinos_settings(threads = 4))
 
-ls <- check_geolocation(ls)       # 1. find misplaced Landsat scenes, register shifted ones
+ls <- check_geolocation(ls)       # 1. geolocation of the Landsat scenes: takes over snowman's check
 ls <- get_weather(ls)             # 2. ERA5-Land daily weather of the landscape's cells
 ls <- sample_pixels(ls, n = 3000) # 3. stratified pixel sample (+ optional study points); n capped at max_random
 ls <- prepare_observations(ls)    # 4. soft snow labels of the pixels from every kept scene
@@ -127,7 +128,7 @@ Every output file, its variables, units and how to interpret them: [OUTPUTS.md](
 | `results/drivers/` | Sensitivity, trend attribution, annual drivers | `read.csv()` |
 | `results/diagnostics/` | Model skill (`model_cv.csv`, `model_skill.csv`, ...), tuning, removed scenes, sensor effects | `read.csv()` |
 | `weather/daily.csv.gz` | ERA5-Land daily T, P, SW, dewpoint (Td) and VPD (kPa, daily mean of hourly values) | `read_weather()` |
-| `geolocation.csv`, `pixels.rds` | Scene geolocation check; the sampled pixels | `read_geolocation()`, `read_pixels()` |
+| `geolocation.csv`, `pixels.rds` | Geolocation of the scenes (from snowman's check); the sampled pixels | `read_geolocation()`, `read_pixels()` |
 | `features.rds`, `curves/`, `model/`, `daily/`, `obs.rds` | Working files: `clean_kinos(ls, "work")` removes them; `clean_kinos(ls, "final")` keeps only `summary/`, `results/`, `pixels.rds`, `kinos.rds` | |
 
 ## Which pixels are analysed
@@ -251,31 +252,20 @@ melt-out, onset and snow days per pixel and year (`sdd_sd`, ...). It costs rough
 
 ## Scene geolocation
 
-Some Landsat scenes, mostly Tier 2 TM, show another place or are off by up to a few kilometres. Their
+Some Landsat scenes, mostly Tier 2 scenes of TM and Landsat 7, are off by up to several kilometres. Their
 snow classifications still look plausible, because the snowman classifiers also use fixed predictors
-of the place. `check_geolocation()` therefore uses the images themselves, with two independent
-references:
+of the place. `snowman::locate_landsat()` (version 0.3.0 or later) finds these scenes before the classification,
+downloads them again at their true place and sets aside the few whose place cannot be found. kinos takes the
+result over from the scene table: `check_geolocation()` writes it to `geolocation.csv`, and `prepare_observations()` does
+so by itself. When snowman corrects scenes later, `run_kinos()` notices it and reads the observations again.
 
-- **Fingerprints**: NDVI, NDSI and near-infrared patterns of every scene against a same-season Tier 1
-  reference of other years, over shifts of up to 12 pixels.
-- **Terrain shading**: the scene's brightness against the illumination of the DEM at the scene's own
-  sun position (from its acquisition time), over shifts of up to 2.1 km, computed for all shifts at
-  once with FFTs (about 0.5 s per scene on an 8 km window). Under snow and at low sun this match is
-  strong (r about 0.5-0.65 in place), exactly where the fingerprints are weakest.
-
-Then:
-
-- scenes in place by either test are kept; shifts of up to 3 px are registered;
-- TM scenes displaced farther (terrain peak) are registered when the fingerprints confirm the offset,
-  or the terrain peak is very strong; unconfirmed ones fail;
-- only scenes that match neither their place nor any position, over a large clear area, are left out.
-
-On the 8 km Kilpisjarvi window 19 Landsat 5 scenes are now registered beyond the old 12-pixel search
-(up to 2.2 km): 12 of them failed before, and 7 were kept at the wrong place. The column
-`evidence` of `geolocation.csv` says which test decided.
-
-The DEM is `predictors/COPDEM.tif` (Copernicus GLO-30, written by snowman), or `ALOSDEM.tif` of earlier
-snowman versions.
+**Sites made with older versions of snowman** are still checked by kinos itself, from the raw images. It compares every
+scene with a same-season Tier 1 reference (NDVI, NDSI and near-infrared patterns, over shifts of up to 12 pixels) and with
+the illumination of the terrain at the scene's own sun position (up to 2.1 km). Scenes that are off are read from their
+shifted pixels, and only scenes that match neither their place nor any other are left out. The new check of snowman places
+more scenes, and more safely: at four test sites kinos' own check had used 32 displaced scenes at a wrong place and left
+out 30 that can be placed. So run `locate_landsat()` and `classify_landsat()` at old sites too. kinos' own check
+remains available with `check_geolocation(ls, source = "images", redo = TRUE)`; see its help page.
 
 ## Clean-up
 

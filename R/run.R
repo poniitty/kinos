@@ -1,7 +1,7 @@
 #' Run all kinos steps of a landscape
 #'
 #' Runs the steps in order and skips those already done (unless `redo`): [check_geolocation()]
-#' (Landsat, while the raw images exist), [sample_pixels()], [prepare_observations()], [get_weather()],
+#' (Landsat: takes over snowman's result; without it kinos' own check, while the raw images exist), [sample_pixels()], [prepare_observations()], [get_weather()],
 #' [prepare_weather()], [fit_snow_model()], [reconstruct_snow()], [snow_trends()], [sensor_effects()] (what
 #' sensor differences could add to the trends; Landsat), [map_snow()] and the
 #' analyses ([model_daily()], [landscape_snow()], [climate_controls()], [thermal_exposure()],
@@ -26,17 +26,19 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, sum
     n_err <- if (is.null(sc$reason)) 0L else sum(grepl("^error", sc$reason))
     geo <- lpath(ls, "geolocation.csv")
     newer_geo <- file.exists(geo) && file.mtime(geo) > file.mtime(lpath(ls, "scenes.rds"))
-    if (n_err > 0 || newer_geo) {
+    moved <- places_changed(ls)
+    if (n_err > 0 || newer_geo || moved) {
       msg("%s: %s: prepare_observations() and the later steps again", ls$site_name,
           if (n_err > 0) sprintf("%d scene(s) failed with an error when the observations were read", n_err) else
-            "the geolocation check is newer than the observations")
+            if (moved) "snowman has corrected the place of scenes since the observations were read" else
+              "the geolocation check is newer than the observations")
       redo <- union(redo, c("observations", "model", "reconstruction", "trends", "maps", "model_daily", "summary"))
     }
   }
   todo <- function(step) isTRUE(redo) || step %in% redo || is.null(ls$steps[[step]])
   if (ls$sensor == "landsat" && todo("geolocation")) {
     imgs <- file.exists(file.path(ls$site_dir, "imagery", basename(list.files(file.path(ls$site_dir, "classifications"), "\\.tif$"))))
-    if (length(imgs) && all(imgs)) {
+    if (!is.null(snowman_geolocation(ls)) || (length(imgs) && all(imgs))) {
       ls <- check_geolocation(ls, redo = TRUE)
       # the observations depend on the check: read them again, and everything after them
       if (!isTRUE(redo)) redo <- union(redo, c("observations", "model", "reconstruction", "trends", "maps", "model_daily", "summary"))

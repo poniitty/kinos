@@ -2,7 +2,7 @@
 % Please edit documentation in R/geolocation.R
 \name{check_geolocation}
 \alias{check_geolocation}
-\title{Check the geolocation of every scene}
+\title{The geolocation of every scene}
 \usage{
 check_geolocation(
   ls,
@@ -27,7 +27,8 @@ check_geolocation(
   far_match = 0.5,
   far_z = 20,
   workers = NULL,
-  redo = FALSE
+  redo = FALSE,
+  source = c("auto", "images")
 )
 }
 \arguments{
@@ -66,24 +67,37 @@ below this.}
 
 \item{workers}{Parallel R processes (default: \code{threads} of the settings).}
 
-\item{redo}{Check again although the landscape has a finished check (\code{geolocation.csv}). By default
+\item{redo}{Repeat kinos' own check although the landscape has a finished one (\code{geolocation.csv}). By default
 the earlier result is kept and the check is skipped, so a rerun of a workflow script does not read
 all the images again (and still works after the images are deleted). Use \code{redo = TRUE} after new
-scenes, a reclassification or a change of the arguments.}
+scenes, a reclassification or a change of the arguments. snowman's result is always taken over as it is now.}
+
+\item{source}{\code{"auto"}: snowman's result where the scene table has it, otherwise kinos' own check;
+\code{"images"}: kinos' own check, whose result is then kept.}
 }
 \value{
 The landscape, invisibly; the result is in \code{geolocation.csv} in its folder (read it with
 \code{\link[=read_geolocation]{read_geolocation()}}).
 }
 \description{
-Finds Landsat scenes that are clearly not where they should be, and registers scenes that are a few
+Some Landsat scenes are not where they should be. \strong{snowman finds and corrects them} before the
+classification (\code{snowman::locate_landsat()}, version 0.3.0 or later), and by default this function only
+takes its result over from the scene table: displaced scenes are in place already, old Tier 2 scenes whose place
+cannot be found have been set aside, and every scene of the table is used, unshifted. This takes no time and needs
+no images. Scenes that were added since snowman's check are used too, with a warning: run \code{locate_landsat()} again.
+\code{prepare_observations()} does the same by itself, and \code{\link[=run_kinos]{run_kinos()}} reads the observations again when snowman
+has corrected scenes since.
+}
+\details{
+\strong{kinos' own check} is described in the rest of this section. It is used where the scene table does not have
+snowman's result (sites made with snowman 0.2.1 or earlier), or with \code{source = "images"}. It finds scenes that are
+clearly not in place and registers scenes that are a few
 pixels off. The snow classifications cannot show this (the snowman classifiers also use fixed
 predictors of the place, so a scene of another place still gets a plausible snow map): the check
 uses the images themselves. It is built to keep every scene that is not clearly wrong: Tier 2 is
 common in the high Arctic and on snowy scenes (few ground control points, low sun), and most such
 scenes are in place.
-}
-\details{
+
 Each scene is compared with a reference: the mean of Tier 1 scenes of other years within a few days
 of the same day of the year. Three image patterns ("fingerprints") are compared, each only where it
 carries information:
@@ -141,6 +155,6 @@ Without a terrain peak (high sun on snow-free ground, clouds) the fingerprint de
 The column \code{evidence} says which test decided.
 }
 
-Needs the raw images (\verb{imagery/*GMT.tif}) next to the classifications: run it before the images are
-deleted. Sentinel-2 scenes are not checked (their geolocation is accurate).
+kinos' own check needs the raw images (\verb{imagery/*GMT.tif}) next to the classifications: run it before the images
+are deleted. Sentinel-2 scenes are not checked (their geolocation is accurate).
 }

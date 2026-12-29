@@ -72,7 +72,8 @@ clean_kinos <- function(ls, what = "intermediate", dry_run = TRUE, force = FALSE
   if ("daily" %in% what) paths <- c(paths, lpath(ls, "daily"))
   if ("observations" %in% what) paths <- c(paths, lpath(ls, c("obs.rds", "scenes.rds")))
   if ("imagery" %in% what) {
-    if (ls$sensor == "landsat" && is.null(ls$steps$geolocation) && !file.exists(lpath(ls, "geolocation.csv")) && !force)
+    if (ls$sensor == "landsat" && is.null(ls$steps$geolocation) && !file.exists(lpath(ls, "geolocation.csv")) &&
+        is.null(snowman_geolocation(ls)) && !force)
       stop("The geolocation check needs the images: run check_geolocation() first (or force = TRUE)", call. = FALSE)
     img <- list.files(file.path(ls$site_dir, "imagery"), pattern = "\\.tif$", full.names = TRUE)
     img <- img[file.exists(file.path(ls$site_dir, "classifications", basename(img)))]

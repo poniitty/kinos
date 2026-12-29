@@ -89,3 +89,76 @@ test_that("the geolocation check needs the images", {
   ls <- kinos_landscape("site", s$base)
   expect_error(check_geolocation(ls, workers = 1), "needs the raw images")
 })
+
+# snowman's scene table after snowman::locate_landsat() 0.3.0
+snowman_checked <- function(s, status = "in place", dx = 0, terrain = NA, version = 2) {
+  f <- file.path(s$base, "site", "imagery", "lss_final.csv")
+  x <- utils::read.csv(f)
+  x$geo_status <- status; x$geo_dx <- dx; x$geo_dy <- 0; x$geo_x <- 0.1; x$geo_y <- 0; x$geo_z <- 20
+  x$geo_terrain <- terrain; x$geo_version <- version
+  utils::write.csv(x, f, row.names = FALSE)
+  x
+}
+
+test_that("snowman's geolocation check is taken over, without images", {
+  op <- options(kinos.verbose = FALSE); on.exit(options(op))
+  s <- fake_geo_site()
+  st <- rep(c("in place", "relocated", "unverified", "not checked"), length.out = nrow(s$sc))
+  snowman_checked(s, status = st, dx = ifelse(st == "relocated", 12, 0))
+  unlink(list.files(file.path(s$base, "site", "imagery"), "tif$", full.names = TRUE))
+  ls <- kinos_landscape("site", s$base)
+  ls <- check_geolocation(ls, workers = 1)
+  g <- read_geolocation(ls)
+  expect_equal(nrow(g), nrow(s$sc))
+  expect_true(all(g$ok)); expect_true(all(g$shift_x == 0 & g$shift_y == 0)); expect_true(all(g$evidence == "snowman"))
+  expect_equal(g$geo_dx[match(s$sc$file, g$file)], ifelse(st == "relocated", 12, 0))
+  expect_equal(ls$steps$geolocation$source, "snowman")
+  # a second call changes nothing (the file keeps its time, so run_kinos() has nothing to redo)
+  f <- file.path(ls$dir, "geolocation.csv"); Sys.setFileTime(f, Sys.time() - 1000); t0 <- file.mtime(f)
+  expect_silent(ls <- check_geolocation(load_landscape(ls$dir)))
+  expect_equal(file.mtime(f), t0)
+  # a new scene that snowman has not checked yet
+  tab <- file.path(s$base, "site", "imagery", "lss_final.csv"); x <- utils::read.csv(tab)
+  x$geo_version[3] <- NA; x$geo_status[3] <- NA; utils::write.csv(x, tab, row.names = FALSE)
+  expect_warning(ls <- check_geolocation(ls), "1 scene\\(s\\) have been added")
+  g <- read_geolocation(ls); expect_equal(sum(g$reason == "not checked yet"), 1); expect_true(all(g$ok))
+  # the imagery is not needed any more
+  expect_error(clean_kinos(kinos_landscape("site", s$base), "imagery"), NA)
+})
+
+test_that("snowman's check replaces an earlier one of kinos, unless the images are asked for", {
+  op <- options(kinos.verbose = FALSE); on.exit(options(op))
+  s <- fake_geo_site()
+  ls <- kinos_landscape("site", s$base)
+  ls <- check_geolocation(ls, min_px = 300, max_search_px = 9, workers = 1)
+  g0 <- read_geolocation(ls)
+  expect_gt(sum(!g0$ok | g0$shift_x != 0), 2); expect_equal(ls$steps$geolocation$source, "kinos")
+  # kinos has read its observations with that check
+  sc <- data.frame(file = g0$file, keep = g0$ok, geo_ok = g0$ok, shift_x = g0$shift_x, shift_y = g0$shift_y)
+  saveRDS(sc, file.path(ls$dir, "scenes.rds"))
+  expect_false(places_changed(ls))
+  snowman_checked(s)
+  expect_true(places_changed(ls))                             # left-out and shifted scenes are in place now
+  ls2 <- check_geolocation(ls)
+  expect_equal(ls2$steps$geolocation$source, "snowman")
+  expect_true(all(read_geolocation(ls2)$shift_x == 0))
+  # read again: no change until snowman corrects a scene, sets one aside, or the like
+  sc$keep <- sc$geo_ok <- TRUE; sc$shift_x <- sc$shift_y <- 0L
+  saveRDS(sc, file.path(ls$dir, "scenes.rds"))
+  Sys.setFileTime(file.path(ls$dir, "scenes.rds"), Sys.time() + 10)
+  expect_false(places_changed(ls2))
+  k <- 5; snowman_checked(s, dx = replace(rep(0, nrow(sc)), k, 3))
+  expect_false(places_changed(ls2))                           # its classification is older than the observations
+  cl <- file.path(s$base, "site", "classifications", s$sc$file[k])
+  Sys.setFileTime(cl, Sys.time() + 1000)
+  expect_true(places_changed(ls2))
+  Sys.setFileTime(cl, Sys.time() - 1000)
+  x <- snowman_checked(s); utils::write.csv(x[-7, ], file.path(s$base, "site", "imagery", "lss_final.csv"), row.names = FALSE)
+  expect_true(places_changed(ls2))                            # a scene in use has been set aside
+  # kinos' own check, asked for, stays
+  ls3 <- check_geolocation(ls2, min_px = 300, max_search_px = 9, workers = 1, source = "images", redo = TRUE)
+  expect_equal(ls3$steps$geolocation$source, "images")
+  expect_gt(sum(read_geolocation(ls3)$shift_x != 0), 2)
+  expect_equal(check_geolocation(ls3, workers = 1)$steps$geolocation$source, "images")
+  expect_false(places_changed(ls3))
+})

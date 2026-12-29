@@ -1,6 +1,16 @@
-#' Check the geolocation of every scene
+#' The geolocation of every scene
 #'
-#' Finds Landsat scenes that are clearly not where they should be, and registers scenes that are a few
+#' Some Landsat scenes are not where they should be. **snowman finds and corrects them** before the
+#' classification (`snowman::locate_landsat()`, version 0.3.0 or later), and by default this function only
+#' takes its result over from the scene table: displaced scenes are in place already, old Tier 2 scenes whose place
+#' cannot be found have been set aside, and every scene of the table is used, unshifted. This takes no time and needs
+#' no images. Scenes that were added since snowman's check are used too, with a warning: run `locate_landsat()` again.
+#' `prepare_observations()` does the same by itself, and [run_kinos()] reads the observations again when snowman
+#' has corrected scenes since.
+#'
+#' **kinos' own check** is described in the rest of this section. It is used where the scene table does not have
+#' snowman's result (sites made with snowman 0.2.1 or earlier), or with `source = "images"`. It finds scenes that are
+#' clearly not in place and registers scenes that are a few
 #' pixels off. The snow classifications cannot show this (the snowman classifiers also use fixed
 #' predictors of the place, so a scene of another place still gets a plausible snow map): the check
 #' uses the images themselves. It is built to keep every scene that is not clearly wrong: Tier 2 is
@@ -58,8 +68,8 @@
 #' Without a terrain peak (high sun on snow-free ground, clouds) the fingerprint decisions above apply.
 #' The column `evidence` says which test decided.
 #'
-#' Needs the raw images (`imagery/*GMT.tif`) next to the classifications: run it before the images are
-#' deleted. Sentinel-2 scenes are not checked (their geolocation is accurate).
+#' kinos' own check needs the raw images (`imagery/*GMT.tif`) next to the classifications: run it before the images
+#' are deleted. Sentinel-2 scenes are not checked (their geolocation is accurate).
 #'
 #' @param ls A landscape from [kinos_landscape()].
 #' @param min_r0 A scene whose best match is far from zero fails when its correlation at zero shift is
@@ -79,10 +89,12 @@
 #' @param far_sensors Sensors (file name prefixes) whose scenes may be registered beyond `max_search_px`.
 #' @param far_match,far_z Confirmation of a displacement found by the terrain (see Details).
 #' @param workers Parallel R processes (default: `threads` of the settings).
-#' @param redo Check again although the landscape has a finished check (`geolocation.csv`). By default
+#' @param redo Repeat kinos' own check although the landscape has a finished one (`geolocation.csv`). By default
 #'   the earlier result is kept and the check is skipped, so a rerun of a workflow script does not read
 #'   all the images again (and still works after the images are deleted). Use `redo = TRUE` after new
-#'   scenes, a reclassification or a change of the arguments.
+#'   scenes, a reclassification or a change of the arguments. snowman's result is always taken over as it is now.
+#' @param source `"auto"`: snowman's result where the scene table has it, otherwise kinos' own check;
+#'   `"images"`: kinos' own check, whose result is then kept.
 #' @return The landscape, invisibly; the result is in `geolocation.csv` in its folder (read it with
 #'   [read_geolocation()]).
 #' @export
@@ -92,8 +104,17 @@ check_geolocation <- function(ls, min_r0 = 0.3, max_shift = 3, max_search_px = 1
                               min_ref_sd = c(ndvi = 0.05, ndsi = 0.05, nir = 0.02), min_rel = 0.5,
                               min_gain = 0.02, sample_step = 2, terrain = TRUE, max_far_km = 2.1,
                               terrain_z = 8, terrain_min_r = 0.15, far_sensors = c("LT04", "LT05"),
-                              far_match = 0.5, far_z = 20, workers = NULL, redo = FALSE) {
+                              far_match = 0.5, far_z = 20, workers = NULL, redo = FALSE,
+                              source = c("auto", "images")) {
   check_landscape(ls)
+  source <- match.arg(source)
+  if (source == "auto" && (redo || !identical(ls$steps$geolocation$source, "images"))) {
+    sm <- snowman_geolocation(ls)
+    if (!is.null(sm)) return(invisible(take_snowman_geolocation(ls, sm)))
+    if (ls$sensor == "landsat" && is.null(ls$steps$geolocation))
+      msg(paste("%s: the scene table has no geolocation check of snowman 0.3.0 or later (snowman::locate_landsat()):",
+                "kinos checks the images itself"), ls$site_name)
+  }
   if (!redo && !is.null(ls$steps$geolocation) && file.exists(lpath(ls, "geolocation.csv"))) {
     g <- read_geolocation(ls)
     msg("%s: geolocation already checked (%s; %d scenes, %d left out): kept. redo = TRUE checks again",
@@ -275,14 +296,78 @@ check_geolocation <- function(ls, min_r0 = 0.3, max_shift = 3, max_search_px = 1
       sum(!res$ok), nrow(res), sum(!d$tested), sum(d$reg), sum(d$reg & pmax(abs(res$shift_x), abs(res$shift_y)) > max_search_px),
       max_search_px)
   if (isTRUE(getOption("kinos.verbose", TRUE))) print(tb)
-  invisible(mark_done(ls, "geolocation", n_fail = sum(!res$ok), n_shift = sum(d$reg)))
+  invisible(mark_done(ls, "geolocation", n_fail = sum(!res$ok), n_shift = sum(d$reg),
+                      source = if (source == "images") "images" else "kinos"))
+}
+
+# The result of snowman's geolocation check (snowman::locate_landsat(), version 0.3.0 or later), in the form of
+# geolocation.csv: one row per scene of the scene table. snowman has put displaced scenes in place before the
+# classification and has set aside the old Tier 2 scenes without a place, so every scene is used, unshifted.
+# NULL where the scene table does not have it.
+snowman_geolocation <- function(ls) {
+  if (ls$sensor != "landsat" || !file.exists(ls$scene_table)) return(NULL)
+  sc <- read_csv_any(ls$scene_table)
+  if (!all(c("geo_version", "geo_status") %in% names(sc))) return(NULL)
+  version <- suppressWarnings(as.numeric(sc$geo_version))
+  done <- !is.na(version) & version >= 2
+  if (!any(done)) return(NULL)
+  sc <- sc[order(as.Date(sc$date)), , drop = FALSE]; done <- done[order(as.Date(sc$date))]
+  num <- function(v) { x <- if (is.null(sc[[v]])) NA else suppressWarnings(as.numeric(sc[[v]])); ifelse(is.na(x), 0, x) }
+  status <- ifelse(done, sc$geo_status, "new")
+  why <- c("in place" = "", relocated = "displaced, put in place by snowman", unverified = "place not verified, kept",
+           "not checked" = "not checked (Tier 1 scene of Landsat 7-9)", new = "not checked yet")
+  data.frame(file = sc$file, date = as.character(as.Date(sc$date)),
+             sensor = if (is.null(sc$satid)) substr(sc$file, 1, 4) else sc$satid,
+             tier = if (is.null(sc$tier)) ifelse(grepl("_T2_", sc$file), "T2", "T1") else sc$tier,
+             r0 = NA_real_, ok = TRUE, reason = ifelse(status %in% names(why), why[status], status), evidence = "snowman",
+             shift_x = 0L, shift_y = 0L, geo_dx = num("geo_dx"), geo_dy = num("geo_dy"),
+             geo_terrain = as.character(sc$geo_terrain) %in% "TRUE", stringsAsFactors = FALSE)
+}
+
+# Writes snowman's result `sm` to geolocation.csv, only where it differs from what is there (run_kinos() reads the
+# observations again when the file is newer than they are)
+take_snowman_geolocation <- function(ls, sm) {
+  f <- lpath(ls, "geolocation.csv")
+  tmp <- tempfile(fileext = ".csv")
+  on.exit(unlink(tmp))
+  utils::write.csv(sm, tmp, row.names = FALSE)
+  same <- file.exists(f) && identical(readLines(f), readLines(tmp))
+  n_new <- sum(sm$reason == "not checked yet")
+  if (n_new) warning(n_new, " scene(s) have been added since snowman checked the geolocation: run snowman::locate_landsat() ",
+                     "again (they are used as they are)", call. = FALSE)
+  if (same && identical(ls$steps$geolocation$source, "snowman")) return(ls)
+  if (file.exists(f) && !identical(ls$steps$geolocation$source, "snowman"))
+    msg("%s: snowman's geolocation check replaces the one that kinos made", ls$site_name)
+  if (!same) file.copy(tmp, f, overwrite = TRUE)
+  msg("%s: geolocation: %d scenes, checked by snowman (%d were displaced and are in place now, %d not verified)",
+      ls$site_name, nrow(sm), sum(sm$reason == "displaced, put in place by snowman"), sum(sm$reason == "place not verified, kept"))
+  mark_done(ls, "geolocation", source = "snowman", n_fail = 0L, n_shift = 0L)
+}
+
+# Has snowman corrected scenes since kinos read its observations? TRUE where it has set aside a scene that is in
+# use, where kinos' own check had left out or shifted a scene that is now in place, or where the classification of
+# a corrected scene is newer than the observations.
+places_changed <- function(ls) {
+  f <- lpath(ls, "scenes.rds")
+  if (!file.exists(f) || identical(ls$steps$geolocation$source, "images")) return(FALSE)
+  sm <- snowman_geolocation(ls)
+  if (is.null(sm)) return(FALSE)
+  sc <- readRDS(f)
+  known <- sc$file %in% sm$file
+  if (any(sc$keep %in% TRUE & !known)) return(TRUE)
+  not_0 <- function(x) if (is.null(x)) rep(FALSE, nrow(sc)) else !is.na(x) & x != 0
+  out <- if (is.null(sc$geo_ok)) rep(FALSE, nrow(sc)) else sc$geo_ok %in% FALSE
+  if (any(known & (out | not_0(sc$shift_x) | not_0(sc$shift_y)))) return(TRUE)
+  moved <- sm$file[(sm$geo_dx != 0 | sm$geo_dy != 0 | sm$geo_terrain) & sm$file %in% sc$file]
+  any(file.mtime(file.path(ls$site_dir, "classifications", moved)) > file.mtime(f), na.rm = TRUE)
 }
 
 #' Read the geolocation check of a landscape
 #'
 #' @param ls A landscape after [check_geolocation()].
-#' @return The table of `geolocation.csv`: one row per scene with its combined and per-fingerprint
-#'   peaks, `ok`, the reason of a failure and the whole-pixel shift.
+#' @return The table of `geolocation.csv`: one row per scene with `ok` (used), the reason, the check that decided
+#'   (`evidence`) and the whole-pixel shift `shift_x`, `shift_y` that kinos applies; from kinos' own check also the
+#'   combined and per-fingerprint peaks, from snowman's also the offset that snowman has corrected (`geo_dx`, `geo_dy`).
 #' @export
 read_geolocation <- function(ls) {
   f <- lpath(ls, "geolocation.csv")
