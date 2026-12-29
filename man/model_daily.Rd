@@ -21,5 +21,6 @@ Runs the full daily model of \code{\link[=fit_snow_model]{fit_snow_model()}} (no
 years and stores the daily snow probability of every pixel in \verb{daily/model_<year>.rds} (percent,
 compressed; read them with \code{\link[=read_daily_snow]{read_daily_snow()}}). The image-anchored daily probabilities are written
 by \code{\link[=reconstruct_snow]{reconstruct_snow()}} (\verb{daily/recon_<year>.rds}). Both feed \code{\link[=landscape_snow]{landscape_snow()}} and
-\code{\link[=thermal_exposure]{thermal_exposure()}}. Years already stored are skipped unless \code{redo}.
+\code{\link[=thermal_exposure]{thermal_exposure()}}. Years already stored are skipped unless \code{redo}; those of an earlier model are gone,
+as \code{\link[=fit_snow_model]{fit_snow_model()}} removes them.
 }

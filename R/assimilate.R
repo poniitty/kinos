@@ -100,6 +100,7 @@ reconstruct_snow <- function(ls) {
   final_year <- function(y, drop = integer(0))
     assim_final_job(final_job(y, drop), cluster = pixels$cluster, pix = pixels$pix, ac = acb, mpar = mpar)
   msg("Final reconstruction")
+  clear_daily(ls, "recon")               # of an earlier reconstruction, which can have had other years
   res <- par_jobs(lapply(years, final_job), assim_final_job, s$threads, cluster = pixels$cluster, pix = pixels$pix,
                   ac = acb, mpar = mpar)
   names(res) <- years

@@ -32,13 +32,18 @@ daily_years <- function(ls, series) {
   sort(as.integer(sub(".*_([0-9]{4})\\.rds$", "\\1", f)))
 }
 
+# removes the stored years of a series before they are made again: those of an earlier model or reconstruction
+# (other pixels, other years with images) would otherwise be read with the new ones
+clear_daily <- function(ls, series) unlink(daily_file(ls$dir, series, daily_years(ls, series)))
+
 #' Daily snow probabilities of the model for every hindcast year
 #'
 #' Runs the full daily model of [fit_snow_model()] (not the cross-fitted fold models) over all hindcast
 #' years and stores the daily snow probability of every pixel in `daily/model_<year>.rds` (percent,
 #' compressed; read them with [read_daily_snow()]). The image-anchored daily probabilities are written
 #' by [reconstruct_snow()] (`daily/recon_<year>.rds`). Both feed [landscape_snow()] and
-#' [thermal_exposure()]. Years already stored are skipped unless `redo`.
+#' [thermal_exposure()]. Years already stored are skipped unless `redo`; those of an earlier model are gone,
+#' as [fit_snow_model()] removes them.
 #'
 #' @param ls A landscape after [fit_snow_model()].
 #' @param years Optional hydrological years (default: all hindcast years).
