@@ -142,8 +142,8 @@ kinos_defaults <- function() list(
     qc_max_na = 0.9,              # scenes with more missing data are dropped
     qc_min_cert = 0.6,            # minimum mean classification confidence of a scene
     min_label_w = 0.2,            # observations with a smaller weight ((land + water + snow) / 100) are dropped
-    use_geolocation = TRUE,       # drop scenes that fail check_geolocation() and apply its one-pixel shifts
-    geo_weight = NULL,            # e.g. 0.6: scale the weight of tested scenes by min(1, r0 / 0.6)
+    use_geolocation = TRUE,       # use the geolocation check (snowman's; at old sites check_geolocation(): drop and shift scenes)
+    geo_weight = NULL,            # e.g. 0.6: scale the weight of scenes tested by kinos by min(1, r0 / 0.6)
     shore_filter = TRUE,          # drop snow labels that look like wave splash at the shore (see prepare_observations)
     shore_px = 2,                 # shore band: cells within this many pixels of the sea
     shore_min_km2 = 1,            # smallest water body tested (water reaching the raster edge always is)

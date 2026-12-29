@@ -722,7 +722,7 @@ In `results/diagnostics/`, for checking the run:
 | `model_oof.csv.gz` | every observation's out-of-fold prediction (`p`) and climatology baseline (`p_base`), with `pix`, `date`, `fold`, `y`, `w` |
 | `skill_melt_timing.csv` | model melt-out vs reconstruction per melt-timing class (MAE, bias, correlation of yearly anomalies) |
 | `assim_tuning.csv` | the reconstruction's tuning grid (Brier score of withheld observations); the best value should not sit at an edge |
-| `scenes_qc.csv` | every scene of snowman's scene table: `keep`, `reason` when left out (`no classification file`, `geolocation`, `missing data` = 90 % or more of the landscape cloud or no data, `low confidence`, `snow pattern`), `n_obs` (observations it gave), the quality values (`na_cvr` share cloud/no data, `snow_cvr`, `avg_cert`, `cor_scd`, `cor_wat`), `n_splash` (snow labels dropped as wave splash on sea shores), registration shift and `r0` |
+| `scenes_qc.csv` | every scene of snowman's scene table: `keep`, `reason` when left out (`no classification file`, `geolocation` (kinos' own check), `missing data` = 90 % or more of the landscape cloud or no data, `low confidence`, `snow pattern`), `n_obs` (observations it gave), the quality values (`na_cvr` share cloud/no data, `snow_cvr`, `avg_cert`, `cor_scd`, `cor_wat`), `n_splash` (snow labels dropped as wave splash on sea shores), registration shift and `r0` |
 | `scenes_removed.csv` | scenes removed by the reconstruction's scene check |
 | `sensor_effects.csv`, `sensor_scene_effects.csv` | (`sensor_effects()`) TM, ETM+ and OLI-2 differences against OLI |
 | `sensor_trends.csv` | (`sensor_effects()`) for melt-out (`sdd`) and snow days (`scd`), days per decade over the image years: trend of the reconstruction (`recon_trend`), of the out-of-fold model (`model_trend`), of their difference (`difference`), and what the sensors' differences could add (`sensor_part`), each with its standard error (`_se`). A clear difference is a sensor effect or a change that the weather does not explain; compare it with `sensor_part` |
@@ -730,10 +730,13 @@ In `results/diagnostics/`, for checking the run:
 
 The landscape folder also has `geolocation.csv` (`check_geolocation()`). One row per scene:
 - `ok`: used or not;
-- `reason`, `evidence`: why;
-- `shift_x`, `shift_y`: registration shift in pixels (east, south);
-- `r0`: match with its place;
-- the test values.
+- `reason`, `evidence`: why, and which check decided. `evidence` = `snowman`: taken over from `snowman::locate_landsat()`,
+  which has put displaced scenes in place before the classification. All its scenes are used, unshifted;
+- `geo_dx`, `geo_dy`, `geo_terrain`: (snowman's check) the offset in pixels (east, south) that snowman has corrected, and
+  whether it added a missing terrain correction;
+- `shift_x`, `shift_y`: (kinos' own check, at sites made with older versions of snowman) the shift in pixels (east, south)
+  with which the scene is read; 0 with snowman's check;
+- `r0`: (kinos' own check) match with its place, and the test values.
 
 ---
 

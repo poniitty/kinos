@@ -1,8 +1,9 @@
 #' Prepare the snow observations of the sampled pixels
 #'
 #' Reads the snowman classification of every scene at the sampled pixels. Scene quality control:
-#' * scenes that fail [check_geolocation()] are left out, and its one-pixel shifts are applied
-#'   (setting `use_geolocation`); if the check has not been run, a warning is given;
+#' * the scenes are at their place thanks to snowman's geolocation check, whose result is taken over first. At sites
+#'   without it, scenes that fail kinos' own [check_geolocation()] are left out and its shifts are applied; if that
+#'   check has not been run, a warning is given (setting `use_geolocation`);
 #' * scenes with more than `qc_max_na` missing data or a mean classification confidence below
 #'   `qc_min_cert` are left out;
 #' * partly snow-covered scenes whose snow map is negatively correlated with the snow-cover duration
@@ -12,8 +13,8 @@
 #' `y = snow / (land + water + snow)`, `w = (land + water + snow) / 100` (the share not attributed to
 #' cloud or artificial surfaces). Observations with `w < min_label_w` are dropped. With the setting
 #' `geo_weight` (e.g. 0.6), the weight of a tested scene is also scaled by `min(1, r0 / geo_weight)`
-#' (`r0`: its correlation with its reference in [check_geolocation()]), so scenes that match their
-#' place poorly count less.
+#' (`r0`: its correlation with its reference in kinos' own [check_geolocation()]), so scenes that match their
+#' place poorly count less. snowman's check has no `r0`: the setting then has no effect.
 #'
 #' Shoreline splash (setting `shore_filter`): breaking waves and foam on rough sea shores are often
 #' classified as snow. A snow label at a cell within `shore_px` pixels of the sea (a water body of at
@@ -33,6 +34,7 @@
 prepare_observations <- function(ls, workers = NULL) {
   check_landscape(ls)
   so <- ls$settings$observations
+  if (isTRUE(so$use_geolocation) && !is.null(snowman_geolocation(ls))) ls <- check_geolocation(ls)
   pixels <- read_pixels(ls)
   hs <- season_of(ls)$start
   sc <- read_csv_any(ls$scene_table); sc$date <- as.Date(sc$date)
@@ -52,9 +54,12 @@ prepare_observations <- function(ls, workers = NULL) {
       sc$shift_x[has] <- as.integer(g$shift_x[m[has]]); sc$shift_y[has] <- as.integer(g$shift_y[m[has]])
       sc$r0[has] <- g$r0[m[has]]
       if (any(!has)) warning(sum(!has), " scene(s) are not in geolocation.csv (kept unchecked)", call. = FALSE)
-      msg("Geolocation: %d scene(s) left out, %d registered (shifted)", sum(!sc$geo_ok), sum(sc$shift_x != 0 | sc$shift_y != 0))
-    } else warning("No geolocation check: misplaced scenes are kept. Run check_geolocation() first ",
-                   "(it needs the raw images)", call. = FALSE)
+      if (!all(g$evidence %in% "snowman"))
+        msg("Geolocation: %d scene(s) left out, %d registered (shifted)", sum(!sc$geo_ok), sum(sc$shift_x != 0 | sc$shift_y != 0))
+      if (!is.null(so$geo_weight) && all(is.na(sc$r0)))
+        warning("geo_weight has no effect: the geolocation check is snowman's, which gives no r0", call. = FALSE)
+    } else warning("No geolocation check: misplaced scenes are kept. Run snowman::locate_landsat() (0.3.0 or later) ",
+                   "before the classification, or check_geolocation(), which needs the raw images", call. = FALSE)
   }
 
   sv <- terra::rast(ls$snow_vars)

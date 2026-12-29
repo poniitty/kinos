@@ -10,8 +10,9 @@ read_geolocation(ls)
 \item{ls}{A landscape after \code{\link[=check_geolocation]{check_geolocation()}}.}
 }
 \value{
-The table of \code{geolocation.csv}: one row per scene with its combined and per-fingerprint
-peaks, \code{ok}, the reason of a failure and the whole-pixel shift.
+The table of \code{geolocation.csv}: one row per scene with \code{ok} (used), the reason, the check that decided
+(\code{evidence}) and the whole-pixel shift \code{shift_x}, \code{shift_y} that kinos applies; from kinos' own check also the
+combined and per-fingerprint peaks, from snowman's also the offset that snowman has corrected (\code{geo_dx}, \code{geo_dy}).
 }
 \description{
 Read the geolocation check of a landscape

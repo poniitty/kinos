@@ -29,7 +29,7 @@ The landscape, invisibly.
 }
 \description{
 Runs the steps in order and skips those already done (unless \code{redo}): \code{\link[=check_geolocation]{check_geolocation()}}
-(Landsat, while the raw images exist), \code{\link[=sample_pixels]{sample_pixels()}}, \code{\link[=prepare_observations]{prepare_observations()}}, \code{\link[=get_weather]{get_weather()}},
+(Landsat: takes over snowman's result; without it kinos' own check, while the raw images exist), \code{\link[=sample_pixels]{sample_pixels()}}, \code{\link[=prepare_observations]{prepare_observations()}}, \code{\link[=get_weather]{get_weather()}},
 \code{\link[=prepare_weather]{prepare_weather()}}, \code{\link[=fit_snow_model]{fit_snow_model()}}, \code{\link[=reconstruct_snow]{reconstruct_snow()}}, \code{\link[=snow_trends]{snow_trends()}}, \code{\link[=sensor_effects]{sensor_effects()}} (what
 sensor differences could add to the trends; Landsat), \code{\link[=map_snow]{map_snow()}} and the
 analyses (\code{\link[=model_daily]{model_daily()}}, \code{\link[=landscape_snow]{landscape_snow()}}, \code{\link[=climate_controls]{climate_controls()}}, \code{\link[=thermal_exposure]{thermal_exposure()}},

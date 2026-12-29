@@ -1,5 +1,17 @@
 # kinos (development version)
 
+## Geolocation: snowman's check is enough (0.0.0.9004)
+
+* `snowman::locate_landsat()` 0.3.0 checks and corrects the geolocation of the scenes for all three packages.
+  `check_geolocation()` now takes its result over from the scene table, without reading any image, and
+  `prepare_observations()` does so by itself. Every scene of the table is used, unshifted: displaced scenes are in place
+  already, and scenes whose place cannot be found have been set aside.
+* kinos' own check remains for sites whose scene table does not have the new check, and with
+  `check_geolocation(source = "images")`.
+* `run_kinos()` reads the observations again, and redoes what depends on them, when snowman has corrected scenes since:
+  a shift that kinos had found itself would otherwise be applied to a scene that is in place by now.
+* `clean_kinos("imagery")` no longer asks for kinos' own check where snowman's is there.
+
 ## Review of the methods and the code (0.0.0.9003)
 
 * **Sensors and trends.** `run_kinos()` now runs `sensor_effects()` after the trends. Besides the

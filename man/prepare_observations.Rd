@@ -18,8 +18,9 @@ scene) in its folder.
 \description{
 Reads the snowman classification of every scene at the sampled pixels. Scene quality control:
 \itemize{
-\item scenes that fail \code{\link[=check_geolocation]{check_geolocation()}} are left out, and its one-pixel shifts are applied
-(setting \code{use_geolocation}); if the check has not been run, a warning is given;
+\item the scenes are at their place thanks to snowman's geolocation check, whose result is taken over first. At sites
+without it, scenes that fail kinos' own \code{\link[=check_geolocation]{check_geolocation()}} are left out and its shifts are applied; if that
+check has not been run, a warning is given (setting \code{use_geolocation});
 \item scenes with more than \code{qc_max_na} missing data or a mean classification confidence below
 \code{qc_min_cert} are left out;
 \item partly snow-covered scenes whose snow map is negatively correlated with the snow-cover duration
@@ -31,8 +32,8 @@ Each kept scene gives, per clear pixel (class 1-3), a soft snow label and a weig
 \code{y = snow / (land + water + snow)}, \code{w = (land + water + snow) / 100} (the share not attributed to
 cloud or artificial surfaces). Observations with \code{w < min_label_w} are dropped. With the setting
 \code{geo_weight} (e.g. 0.6), the weight of a tested scene is also scaled by \code{min(1, r0 / geo_weight)}
-(\code{r0}: its correlation with its reference in \code{\link[=check_geolocation]{check_geolocation()}}), so scenes that match their
-place poorly count less.
+(\code{r0}: its correlation with its reference in kinos' own \code{\link[=check_geolocation]{check_geolocation()}}), so scenes that match their
+place poorly count less. snowman's check has no \code{r0}: the setting then has no effect.
 
 Shoreline splash (setting \code{shore_filter}): breaking waves and foam on rough sea shores are often
 classified as snow. A snow label at a cell within \code{shore_px} pixels of the sea (a water body of at
