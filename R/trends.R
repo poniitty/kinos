@@ -132,6 +132,8 @@ snow_trends <- function(ls, periods = NULL) {
 # -(2 + 4 rho) / n; uncorrected, 43 years with rho 0.35 gave 95 % intervals that held the truth in 91 %
 # of simulated series, corrected 93 %), never negative, at most max_rho, and with `pool` as one value for
 # all units (the pixels of a landscape share the weather of a year; 40 years of one pixel cannot tell it).
+# A pair of years with a gap in it counts as 0 in the sum: gaps lower the value, as they lower the effect of the
+# autocorrelation on a trend (simulated, 40 % of the years missing: intervals hold 93-95 %).
 # Returns the slope, its SE, the years n and the autocorrelation used (ac, per unit).
 ols_trend <- function(Y, t, pool = ncol(Y) >= 20, max_rho = 0.7) {
   M  <- !is.na(Y); Y0 <- Y; Y0[!M] <- 0
@@ -159,7 +161,8 @@ ols_trend <- function(Y, t, pool = ncol(Y) >= 20, max_rho = 0.7) {
 }
 
 # melt-out trend with right-censoring at the ceiling (Tobit) where some years are censored. Warnings of
-# the fit are not failures: a fit fails only on an error, no convergence or a non-finite estimate.
+# the fit are not failures: a fit fails only on an error, no convergence or a non-finite estimate. The standard
+# errors of these pixels allow for runs of years like those of the others (ols_trend()$ac).
 censored_trend <- function(M, t, ceiling = 367, max_cens = 0.5) {
   M <- pmin(M, ceiling)
   ols <- ols_trend(M, t)
@@ -177,7 +180,7 @@ censored_trend <- function(M, t, ceiling = 367, max_cens = 0.5) {
     if (is.null(f) || f$iter[1] >= 50 || !is.finite(b) || !is.finite(v) || v <= 0) {
       slope[j] <- NA; se[j] <- NA; method[j] <- "failed"; next
     }
-    slope[j] <- b; se[j] <- sqrt(v); method[j] <- "censored"
+    slope[j] <- b; se[j] <- sqrt(v * (1 + ols$ac[j]) / (1 - ols$ac[j])); method[j] <- "censored"
   }
   list(slope = slope, se = se, method = method, censored_share = cen / pmax(n, 1), ac = ols$ac)
 }

@@ -1,5 +1,13 @@
 # kinos (development version)
 
+## Follow-up of the review (0.0.0.9007)
+
+* `snow_trends()`: the standard errors of melt-out trends with censored years (snow that survived the summer) allow for
+  the autocorrelation of the years like those of the other pixels. They had been left as they were.
+* The help of `assess_reliability()` gives the agreement of the model with the images by the anomalies. At Kilpisjarvi
+  and Kosciuszko the new skill is at most 0.03 lower than the old one; at Kilimanjaro, where fewer years can be judged,
+  it moves more, up and down. What is reported changes at none of them.
+
 ## Review of 2026-12-30 (0.0.0.9006)
 
 * **The model's skill is judged on anomalies** (`assess_reliability()`). The correlation between the model and the

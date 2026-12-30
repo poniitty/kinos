@@ -24,3 +24,17 @@ test_that("melt-out trends are left out for frequently persistent snow", {
   expect_equal(tr$method, c("ols", "persistent"))
   expect_equal(tr$slope[1], -0.5)
 })
+
+test_that("the errors of censored melt-out trends allow for runs of years like the others", {
+  skip_if_not_installed("survival")
+  set.seed(8)
+  yrs <- 1984:2026
+  M <- 343 + 13 * replicate(30, as.numeric(stats::arima.sim(list(ar = 0.5), length(yrs), sd = sqrt(0.75))))
+  o <- kinos:::ols_trend(M, yrs)
+  expect_gt(o$ac[1], 0.3)
+  tr <- kinos:::censored_trend(M, yrs)                         # the latest melts are censored at 367
+  j <- tr$method == "censored"
+  expect_gt(sum(j), 10)
+  # a few censored years hardly change what the other years tell: errors of about the same size
+  expect_equal(stats::median(tr$se[j] / o$se[j]), 1, tolerance = 0.15)
+})

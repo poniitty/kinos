@@ -31,12 +31,11 @@ pixel's own normal (its mean model value over the image years): the images brack
 pixels that melt between two image dates, so plain yearly means would compare other pixels from year to
 year, and a model without any skill between years would pass. Within a bracket the reconstruction still
 leans on the model, which flatters this correlation a little; so the model is also compared with the
-images alone (\code{image_r}, \code{image_mae}: the middle of the bracket, with no part of the model in it). In
-runs made before version 0.0.0.9006, which compared plain yearly means, the melt-out agreed with the
-images as well as with the reconstruction at Kilpisjarvi and Kosciuszko (r 0.97 and 0.86 against 0.98 and
-0.90) and the onset did not (0.20 and 0.55 against 0.63 and 0.95), partly because an image can catch an
-early snowfall that did not last: the onset is the least certain result. Those values are to be made
-again with the anomalies. The model is reliable for a metric when
+images alone (\code{image_r}, \code{image_mae}: the middle of the bracket, with no part of the model in it). The
+melt-out agrees with the images nearly as well as with the reconstruction at Kilpisjarvi and Kosciuszko
+(r 0.94 and 0.84 against 0.97 and 0.89); the onset does not (0.14 and 0.48 against 0.60 and 0.94),
+partly because an image can catch an early snowfall that did not last: the onset is the least certain
+result. The model is reliable for a metric when
 it reaches \code{min_model_r} over at least \code{min_eval_years} years (with fewer years it cannot be judged
 and is kept). Where it is not, everything that rests on the model for that metric is left out: the
 model-only hindcast (\code{model} series and the years before the images in the \code{combined} series), its
