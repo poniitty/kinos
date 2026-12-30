@@ -56,7 +56,12 @@ crop_write <- function(f_in, f_out, e, datatype = NULL) {
   rc <- terra::crop(r, terra::ext(e), snap = "near")
   dt <- if (is.null(datatype)) terra::datatype(r)[1] else datatype
   tmp <- sub("\\.tif$", ".part.tif", f_out)               # a stopped run leaves no half-written file
-  terra::writeRaster(rc, tmp, overwrite = TRUE, datatype = dt, gdal = c("COMPRESS=DEFLATE", "PREDICTOR=2"))
+  # The "no data" value of the source file is kept. terra's own for INT2U is 65535, the value of saturated pixels in
+  # Landsat images: up to two thirds of the snow in TM and ETM+ images lost its blue band that way.
+  na <- grep("NoData Value=", terra::describe(f_in), value = TRUE)
+  na <- if (length(na)) suppressWarnings(as.numeric(sub(".*NoData Value=", "", na[1]))) else NA
+  args <- list(rc, tmp, overwrite = TRUE, datatype = dt, gdal = c("COMPRESS=DEFLATE", "PREDICTOR=2"))
+  do.call(terra::writeRaster, if (is.finite(na)) c(args, NAflag = na) else args)
   file.rename(tmp, f_out)
   f_out
 }
