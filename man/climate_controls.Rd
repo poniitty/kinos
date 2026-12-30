@@ -46,6 +46,9 @@ of the years are not analysed). Per pixel:
 \itemize{
 \item coefficients in days of melt-out per standard deviation of each variable (\verb{b_*}) and per unit
 (\verb{u_*}: per mm, per degree, per degree day, per W m-2);
+\item \code{r2}, the year-to-year variance of melt-out that the four variables explain, and \code{r2_adj}, the same
+adjusted for the number of predictors (four predictors explain a tenth of 43 years and nearly a third
+of 15 years by chance; compare pixels, series and landscapes by \code{r2_adj});
 \item the share of the explained year-to-year variance due to each variable (Shapley / LMG decomposition,
 \verb{share_*}, summing to R2), and grouped: \code{winter_share} (accumulation period) against \code{spring_share}
 (melt period), and \code{temperature_share} (accumulation temperature + melt warmth) against

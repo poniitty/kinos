@@ -207,7 +207,9 @@ Sections and their main numbers:
 
 **`climate_controls`: what controls the year-to-year melt-out** (see
 [Climate controls](#climate-controls-of-melt-out))
-- `r2`: explained year-to-year variance.
+- `r2`: explained year-to-year variance; `r2_adj`: the same adjusted for the four predictors (use this one
+  to compare series and landscapes: unadjusted, four predictors explain about a tenth of 43 years and nearly
+  a third of 15 years by chance).
 - Shares of the explained variance: `winter_share` (accumulation period vs melt period),
   `temperature_share`, `precipitation_share`, `radiation_share`.
 - `sdd_trend`, and the part of it explained by the weather trends (`explained_trend`, `contrib_*`).
@@ -550,6 +552,7 @@ it survived in over 20 % of the years are not analysed.
 |---|---|---|
 | `n_years`, `mean_sdd`, `mean_scd`, `elevation`, `weight`, `cluster` | context | |
 | `r2` | explained year-to-year variance of melt-out | 0-1 |
+| `r2_adj` | the same, adjusted for the number of predictors and years (can be slightly negative) | |
 | `b_<var>` | effect of one SD of the variable | days of melt-out |
 | `u_<var>` | effect per unit (mm, °C, degree day, W m⁻²) | days per unit |
 | `share_<var>` | Shapley (LMG) share of R² due to the variable (the four sum to R²) | 0-1 |

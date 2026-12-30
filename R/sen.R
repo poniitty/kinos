@@ -4,11 +4,14 @@
 # of all pairwise slopes between years (Sen 1968), its rank-based 95 % interval and the Mann-Kendall z
 # (no tie correction). A few unusual years barely move it, so it describes the typical change.
 
+# ac: lag-1 autocorrelation of the yearly values (one value or one per unit; ols_trend()$ac): the variance of
+# the Mann-Kendall statistic, and with it the interval and z, grows by (1 + ac) / (1 - ac), as in ruska.
 # Y: [years x units] (NA = year missing), t: the years. Returns per unit (per year, multiply by 10 for
 # per decade): slope, lo, hi (95 %), mk_z, n (years). Units with fewer than min_years years get NA.
 # Column medians by one radix sort per block of units (no per-column loop), so whole maps are fast.
-sen_trend <- function(Y, t, min_years = 8, block = 2000L) {
+sen_trend <- function(Y, t, min_years = 8, block = 2000L, ac = 0) {
   Y <- as.matrix(Y); nu <- ncol(Y); ny <- nrow(Y)
+  ac <- rep_len(ifelse(is.finite(ac), pmin(pmax(ac, 0), 0.9), 0), nu)
   out <- list(slope = rep(NA_real_, nu), lo = rep(NA_real_, nu), hi = rep(NA_real_, nu),
               mk_z = rep(NA_real_, nu), n = colSums(!is.na(Y)))
   use <- which(out$n >= min_years)
@@ -29,7 +32,7 @@ sen_trend <- function(Y, t, min_years = 8, block = 2000L) {
     med <- (at(floor((k + 1) / 2)) + at(ceiling((k + 1) / 2))) / 2
     nn <- out$n[b]
     s_mk <- colSums(sign(D), na.rm = TRUE)
-    v_mk <- nn * (nn - 1) * (2 * nn + 5) / 18
+    v_mk <- nn * (nn - 1) * (2 * nn + 5) / 18 * (1 + ac[b]) / (1 - ac[b])
     cc <- 1.96 * sqrt(v_mk)
     lo <- at(floor((k - cc) / 2))
     hi <- at(ceiling((k + cc) / 2) + 1)

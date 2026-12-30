@@ -7,13 +7,17 @@
 #'   where the images pin the metric down: melt-out and onset in pixel-years whose images bracket the
 #'   transition within `max_bracket_days` (a confident snowy and a confident snow-free image on either
 #'   side), snow days in the better-observed half of the years. The skill is the correlation of the
-#'   landscape's yearly mean anomalies (model vs reconstruction). Within a bracket the reconstruction still
+#'   landscape's yearly mean anomalies (model vs reconstruction), each value taken as its departure from the
+#'   pixel's own normal (its mean model value over the image years): the images bracket the melt only at the
+#'   pixels that melt between two image dates, so plain yearly means would compare other pixels from year to
+#'   year, and a model without any skill between years would pass. Within a bracket the reconstruction still
 #'   leans on the model, which flatters this correlation a little; so the model is also compared with the
-#'   images alone (`image_r`, `image_mae`: the middle of the bracket, with no part of the model in it). At
-#'   Kilpisjarvi and Kosciuszko the melt-out agrees with the images as well as with the reconstruction (r 0.97
-#'   and 0.86 against 0.98 and 0.90), the onset does not (0.20 and 0.55 against 0.63 and 0.95), partly
-#'   because an image can catch an early snowfall that did not last: the onset is the least certain
-#'   result. The model is reliable for a metric when
+#'   images alone (`image_r`, `image_mae`: the middle of the bracket, with no part of the model in it). In
+#'   runs made before version 0.0.0.9006, which compared plain yearly means, the melt-out agreed with the
+#'   images as well as with the reconstruction at Kilpisjarvi and Kosciuszko (r 0.97 and 0.86 against 0.98 and
+#'   0.90) and the onset did not (0.20 and 0.55 against 0.63 and 0.95), partly because an image can catch an
+#'   early snowfall that did not last: the onset is the least certain result. Those values are to be made
+#'   again with the anomalies. The model is reliable for a metric when
 #'   it reaches `min_model_r` over at least `min_eval_years` years (with fewer years it cannot be judged
 #'   and is kept). Where it is not, everything that rests on the model for that metric is left out: the
 #'   model-only hindcast (`model` series and the years before the images in the `combined` series), its
@@ -88,16 +92,7 @@ assess_reliability <- function(ls) {
   well <- yrs$hyear[yrs$n_scenes >= stats::median(yrs$n_scenes)]
   skill <- function(v) {
     keep <- switch(v, sdd = x$sdd_ok %in% TRUE, onset = x$onset_ok %in% TRUE, scd = x$hyear %in% well)
-    a <- x[keep & is.finite(x[[v]]) & is.finite(x[[paste0(v, "_m")]]), ]
-    if (v != "scd") a <- a[a[[v]] < 367 & a[[paste0(v, "_m")]] < 367, ]
-    if (nrow(a) < 30) return(c(r = NA, n_years = 0, mae = NA, image_r = NA, image_mae = NA))
-    # the images alone: the middle of the bracket (no part of the model in it, unlike the reconstruction)
-    a$img <- switch(v, sdd = a$melt_mid, onset = a$onset_mid, scd = NA_real_)
-    ly <- stats::aggregate(data.frame(o = a[[v]], p = a[[paste0(v, "_m")]], i = a$img), by = list(hyear = a$hyear), FUN = mean)
-    ny <- table(a$hyear); ly <- ly[ny[as.character(ly$hyear)] >= max(10, 0.05 * n), , drop = FALSE]
-    r <- function(b) if (nrow(ly) >= 3 && all(is.finite(b))) suppressWarnings(stats::cor(b, ly$p)) else NA
-    c(r = r(ly$o), n_years = nrow(ly), mae = mean(abs(a[[v]] - a[[paste0(v, "_m")]])),
-      image_r = r(ly$i), image_mae = mean(abs(a$img - a[[paste0(v, "_m")]])))
+    metric_skill(x, v, keep, img = switch(v, sdd = x$melt_mid, onset = x$onset_mid, scd = NA_real_), n_pix = n)
   }
   met <- do.call(rbind, lapply(c("sdd", "onset", "scd"), function(v) {
     k <- skill(v)
@@ -123,6 +118,31 @@ assess_reliability <- function(ls) {
     if (is.finite(met$image_r[i])) sprintf("; against the images alone r %.2f, MAE %.1f d", met$image_r[i], met$image_mae[i]) else "")
   if (!rs$enabled) msg("  (the reliability rules are switched off: everything is reported)")
   invisible(rel)
+}
+
+# Skill of the out-of-fold model for metric v in the pixel-years `keep` of x (columns pix, hyear, <v> =
+# reconstruction, <v>_m = model; img = the images' own value, the middle of the bracket): the correlation of
+# the landscape's yearly mean ANOMALIES. Every value is first taken as its departure from the pixel's own
+# normal (its mean out-of-fold model value over all image years). Without this the yearly means compare
+# different pixels: the images bracket the melt only at the pixels that melt between two image dates, so a
+# year with late images is a year of late-melting pixels in the model, the reconstruction and the images
+# alike, and a model without any skill between years reached r 0.9 (simulated: 1000 pixels whose mean
+# melt-out spreads by 20 days, years by 7 days, 2-22 images a year; with the anomalies r is 0).
+# Returns c(r, n_years, mae, image_r, image_mae).
+metric_skill <- function(x, v, keep, img = NA_real_, n_pix = length(unique(x$pix)), min_rows = 30) {
+  vm <- paste0(v, "_m")
+  none <- c(r = NA, n_years = 0, mae = NA, image_r = NA, image_mae = NA)
+  dated <- function(z) if (v == "scd") z else ifelse(z < 367, z, NA_real_)
+  normal <- tapply(dated(x[[vm]]), x$pix, mean, na.rm = TRUE)
+  a <- data.frame(pix = x$pix, hyear = x$hyear, o = x[[v]], p = x[[vm]], i = rep_len(img, nrow(x)))
+  a$ref <- as.numeric(normal[as.character(a$pix)])
+  a <- a[keep & is.finite(a$o) & is.finite(a$p) & is.finite(a$ref), , drop = FALSE]
+  if (v != "scd") a <- a[a$o < 367 & a$p < 367, , drop = FALSE]
+  if (nrow(a) < min_rows) return(none)
+  ly <- stats::aggregate(data.frame(o = a$o - a$ref, p = a$p - a$ref, i = a$i - a$ref), by = list(hyear = a$hyear), FUN = mean)
+  ny <- table(a$hyear); ly <- ly[ny[as.character(ly$hyear)] >= max(10, 0.05 * n_pix), , drop = FALSE]
+  r <- function(b) if (nrow(ly) >= 3 && all(is.finite(b))) suppressWarnings(stats::cor(b, ly$p)) else NA
+  c(r = r(ly$o), n_years = nrow(ly), mae = mean(abs(a$o - a$p)), image_r = r(ly$i), image_mae = mean(abs(a$i - a$p)))
 }
 
 reliability_settings <- function(ls) {

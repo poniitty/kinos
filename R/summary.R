@@ -184,7 +184,7 @@ kinos_summary <- function(ls) {
             trend_melt_warmth = "degree day/decade", trend_melt_radiation = "W m-2/decade")[v] |> unname() |> (\(u) if (is.na(u)) "" else u)(),
         cc$series, cc$first, cc$last)
   ci <- a("climate_controls_summary_images.csv")
-  if (!is.null(ci)) for (v in c("r2", "winter_share", "temperature_share"))
+  if (!is.null(ci)) for (v in intersect(c("r2", "r2_adj", "winter_share", "temperature_share"), names(ci)))
     add("climate_controls", paste0(v, "_images"), ci[[v]], "share", "images", ci$first, ci$last,
         description = "the same from melt-out dates of the images alone (no part of the model in them)")
   ccr <- a("climate_controls_relations.csv")

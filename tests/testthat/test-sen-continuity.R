@@ -36,3 +36,20 @@ test_that("snow continuity: continuous, intermittent and snowless pixel-years", 
   expect_equal(as.character(continuity_class(c(0.97, 0.85, 0.5, 0.97), c(0.1, 2, 3, 0.1), c(0.02, 0.1, 0.3, 0.02),
                                              c(0, 0, 0, 0.6), cs)), c("continuous", "intermittent", "ephemeral", "ephemeral"))
 })
+
+test_that("trend standard errors allow for runs of good and bad years", {
+  set.seed(5); t <- 1984:2026
+  ar <- function(rho) as.numeric(stats::filter(stats::rnorm(length(t)), rho, method = "recursive"))
+  Y0 <- replicate(400, ar(0)); Y1 <- replicate(400, ar(0.5))
+  f0 <- ols_trend(Y0, t); f1 <- ols_trend(Y1, t)
+  expect_lt(f0$ac[1], 0.1)
+  expect_gt(f1$ac[1], 0.35); expect_lt(f1$ac[1], 0.65)       # bias of residual autocorrelation undone
+  expect_equal(length(unique(f1$ac)), 1)                      # one value for the pixels of a landscape
+  expect_gt(mean(abs(f1$slope / f1$se) < 1.96), 0.92)         # the true slope is 0
+  expect_lt(mean(abs(f1$slope / ols_trend(Y1, t, max_rho = 0)$se) < 1.96), 0.85)   # without the allowance
+  one <- ols_trend(Y1[, 1, drop = FALSE], t)                  # a single series: its own value, never negative
+  expect_true(one$ac >= 0 && one$ac <= 0.7)
+  s0 <- sen_trend(Y1[, 1:5], t); s1 <- sen_trend(Y1[, 1:5], t, ac = 0.5)
+  expect_true(all(abs(s1$mk_z) <= abs(s0$mk_z))); expect_true(all(s1$hi - s1$lo >= s0$hi - s0$lo))
+  expect_equal(s1$slope, s0$slope)
+})

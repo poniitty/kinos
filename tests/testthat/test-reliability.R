@@ -38,3 +38,36 @@ test_that("unreliable metrics are left out of the annual series and the landscap
   expect_equal(nrow(filter_landscape(tab, rel, first_recon = 2002)), 3)   # hindcast rows with nothing left go
   expect_true(all(is.na(f$onset50))); expect_true(all(f$melt50 == 200))
 })
+
+test_that("the model's skill is judged on anomalies, not on which pixels the images bracket", {
+  # pixels whose normal melt-out spreads by 20 days, years by 7 days; a year's images bracket the melt only at
+  # the pixels that melt between two image dates, so the bracketed pixels differ from year to year
+  sim <- function(skill, n = 300, years = 1984:2026) {
+    ny <- length(years)
+    m <- 250 + stats::rnorm(n, 0, 20); a <- stats::rnorm(ny, 0, 7)
+    s <- outer(m, a, "+") + matrix(stats::rnorm(n * ny, 0, 3), n)              # truth
+    p <- outer(m, skill * a, "+") + matrix(stats::rnorm(n * ny, 0, 3), n)      # out-of-fold model
+    rows <- lapply(seq_len(ny), function(k) {
+      d <- sort(sample(190:330, if (years[k] < 2013) sample(2:6, 1) else sample(12:20, 1)))
+      lo <- vapply(s[, k], function(z) if (any(d < z)) max(d[d < z]) else NA_real_, 0)
+      hi <- vapply(s[, k], function(z) if (any(d >= z)) min(d[d >= z]) else NA_real_, 0)
+      data.frame(pix = seq_len(n), hyear = years[k], sdd = pmin(pmax(p[, k], lo + 1), hi), sdd_m = p[, k],
+                 mid = (lo + hi) / 2, ok = !is.na(lo) & !is.na(hi) & hi - lo <= 20)
+    })
+    x <- do.call(rbind, rows); x$sdd[is.na(x$sdd)] <- x$sdd_m[is.na(x$sdd)]
+    metric_skill(x, "sdd", x$ok, img = x$mid, n_pix = n)
+  }
+  set.seed(3)
+  none <- sim(0); good <- sim(1)
+  expect_gt(none[["n_years"]], 15)
+  expect_lt(abs(none[["r"]]), 0.5); expect_lt(abs(none[["image_r"]]), 0.5)     # plain yearly means gave 0.9 here
+  expect_gt(good[["r"]], 0.9); expect_gt(good[["image_r"]], 0.9)
+  # snow days: every pixel in every year, 367 is no date
+  x <- data.frame(pix = rep(1:40, 12), hyear = rep(2001:2012, each = 40))
+  ya <- stats::rnorm(12, 0, 10)[x$hyear - 2000]
+  x$scd <- 200 + x$pix + ya + stats::rnorm(480); x$scd_m <- 200 + x$pix + ya + stats::rnorm(480)
+  k <- metric_skill(x, "scd", rep(TRUE, 480), n_pix = 40)
+  expect_gt(k[["r"]], 0.95); expect_true(is.na(k[["image_r"]])); expect_equal(k[["n_years"]], 12)
+  x$sdd <- 367; x$sdd_m <- 367
+  expect_equal(metric_skill(x, "sdd", rep(TRUE, 480), n_pix = 40)[["n_years"]], 0)
+})

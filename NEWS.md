@@ -1,5 +1,27 @@
 # kinos (development version)
 
+## Review of 2026-12-30 (0.0.0.9006)
+
+* **The model's skill is judged on anomalies** (`assess_reliability()`). The correlation between the model and the
+  reconstruction (and the images alone) was taken over plain yearly means of the pixel-years whose melt-out (onset) the
+  images bracket. Those are other pixels every year: a year with late images is a year of late-melting pixels in the
+  model, the reconstruction and the images alike. A simulated model without any skill between years reached r 0.94
+  against the reconstruction and 0.85 against the images. Every value is now taken as its departure from the pixel's
+  own normal (its mean out-of-fold model value over the image years) before the yearly means; the same simulation
+  gives r 0. **Run `assess_reliability()` again at existing landscapes** (it needs no other step): `model_r` and
+  `image_r` change, and with them possibly what is reported.
+* **Trend standard errors: the autocorrelation of the years as in ruska.** `ols_trend()` used each series' own lag-1
+  autocorrelation as estimated, which is too low in residuals around a fitted line and noisy for 40 years. It now
+  undoes that bias (Kendall 1954), never goes below 0, and uses one value for all pixels of a landscape, series and
+  metric. Simulated 95 % intervals (43 years, autocorrelation 0.35): 91 % held the truth before, 93 % now; without
+  autocorrelation nothing changes. The Mann-Kendall z and the interval of the Theil-Sen slope are widened by the same
+  factor (they had no allowance).
+* `climate_controls()` also gives `r2_adj`, the explained variance adjusted for the four predictors. Unadjusted, four
+  predictors explain about a tenth of the variance of 43 years and nearly a third of 15 years by chance, so `r2` of the
+  image-only analysis (fewer years) and of the reconstruction were not comparable.
+* `fit_snow_model()` says when the common number of boosting rounds was cut short because one fold stopped much
+  earlier than the others.
+
 ## Repeated runs (0.0.0.9005)
 
 * `fit_snow_model()` and `reconstruct_snow()` remove the stored daily series of an earlier run (`daily/`). Before,
