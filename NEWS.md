@@ -7,6 +7,9 @@
 * The help of `assess_reliability()` gives the agreement of the model with the images by the anomalies. At Kilpisjarvi
   and Kosciuszko the new skill is at most 0.03 lower than the old one; at Kilimanjaro, where fewer years can be judged,
   it moves more, up and down. What is reported changes at none of them.
+* **Do the growing numbers of images make a trend?** Hardly: with the years from 2013 thinned to the image numbers of
+  1984-1998 the landscape's trends change by at most a fifth of their standard errors at Kilpisjarvi and Kosciuszko
+  (README, "How many images a year needs"). The test is kept as `data-raw/image_number_trend.R`.
 
 ## Review of 2026-12-30 (0.0.0.9006)
 

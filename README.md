@@ -212,6 +212,14 @@ relative to their year-to-year variation. Where the model is good the curve star
 none, 0.36 with 16). `results/diagnostics/image_sensitivity_years.csv` gives every image year the
 snow-day error expected from its number of images.
 
+Recent years have two to three times more images than the years before 1999. Where the model is biased
+at a pixel, the images correct it more in recent years, which could look like a trend. With the years from
+2013 thinned to the image numbers of 1984-1998, the landscape's trends change by less than 0.1
+(melt-out) and about 0.25 (snow days) days per decade at Kilpisjarvi and by about 0.4 and 0.2 at
+Kosciuszko: at most a fifth of their standard errors. Between the pixels of a landscape the image
+numbers make 3-14 % of the variance of the trends. The test is `data-raw/image_number_trend.R` (run it
+before `clean_kinos()`).
+
 ## Snow loss without warm air
 
 The pixel snowpacks melt by degree days and, where it helps, also by sunshine and dry air below 0 °C
