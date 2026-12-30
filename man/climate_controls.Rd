@@ -21,7 +21,8 @@ climate_controls(
 
 \item{melt_days}{Length of the melt window (days before the mean melt-out).}
 
-\item{min_years}{Fewest snow-free years a pixel needs (four predictors are estimated).}
+\item{min_years}{Fewest snow-free years a pixel needs (four predictors are estimated). With fewer than 30
+such pixels, as in short records (Sentinel-2), the analysis is left out with a message.}
 }
 \value{
 A list (\code{pixels}, \code{relations}, \code{bins}, \code{summary}), invisibly; CSV in \verb{results/}

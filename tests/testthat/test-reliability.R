@@ -71,3 +71,11 @@ test_that("the model's skill is judged on anomalies, not on which pixels the ima
   x$sdd <- 367; x$sdd_m <- 367
   expect_equal(metric_skill(x, "sdd", rep(TRUE, 480), n_pix = 40)[["n_years"]], 0)
 })
+
+test_that("a metric without values in some of the years is mapped from the others", {
+  an <- expand.grid(pix = c(3, 5, 9), hyear = 2000:2003)
+  an$onset <- c(NA, NA, NA, 40, 41, 400, NA, NA, NA, 50, NA, 52); an$scd <- 101:112
+  Y <- annual_matrix(an, "onset", c(2001, 2003), c(3, 5, 9))       # map_snow() asks only for the years with values
+  expect_equal(Y, rbind(c(40, 41, 367), c(50, NA, 52)))
+  expect_equal(annual_matrix(an, "scd", 2000:2003, c(9, 3)), cbind(c(103, 106, 109, 112), c(101, 104, 107, 110)))
+})

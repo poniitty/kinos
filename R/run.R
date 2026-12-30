@@ -5,7 +5,10 @@
 #' [prepare_weather()], [fit_snow_model()], [reconstruct_snow()], [snow_trends()], [sensor_effects()] (what
 #' sensor differences could add to the trends; Landsat), [map_snow()] and the
 #' analyses ([model_daily()], [landscape_snow()], [climate_controls()], [thermal_exposure()],
-#' [wind_climate()], [snow_drivers()], [snow_continuity()]) with their summary ([kinos_summary()]).
+#' [wind_climate()], [snow_drivers()], [snow_continuity()]) with their summary ([kinos_summary()]). An
+#' analysis that cannot be made from the landscape's data (few years, hardly any snow) is left out with a
+#' message, and one that fails does not hold up the others: it is named in a warning and repeated by the
+#' next `run_kinos()`.
 #' Nothing is deleted; use [clean_kinos()] when all work on the data is done.
 #'
 #' @param ls A landscape from [kinos_landscape()].
@@ -79,20 +82,32 @@ run_kinos <- function(ls, redo = character(0), maps = TRUE, analyses = TRUE, sum
     }
     if (todo("model_daily")) ls <- model_daily(ls)
     landscape_snow(ls)
-    climate_controls(ls)
-    climate_controls(ls, "images")
-    thermal_exposure(ls, "recon")
-    thermal_exposure(ls, "model")
-    snow_continuity(ls, "recon", map = maps)      # before snow_drivers(): its typical continuity
+    # each of the following stands by itself: one that fails does not hold up the others or the summary
+    failed <- character(0)
+    each <- function(name, expr) tryCatch(expr, error = function(e) {
+      failed <<- c(failed, name)
+      warning(ls$site_name, ": ", name, " failed: ", conditionMessage(e), call. = FALSE)
+    })
+    each("climate_controls()", climate_controls(ls))
+    each("climate_controls(series = \"images\")", climate_controls(ls, "images"))
+    each("thermal_exposure()", thermal_exposure(ls, "recon"))
+    each("thermal_exposure(series = \"model\")", thermal_exposure(ls, "model"))
+    each("snow_continuity()", snow_continuity(ls, "recon", map = maps))   # before snow_drivers(): its typical continuity
     if (isFALSE(ls$settings$weather$wind) || !has_wind(ls)) {
       if (!isFALSE(ls$settings$weather$wind)) msg("%s: no wind in the weather (get_weather(ls) downloads it): wind shelter without wind directions", ls$site_name)
-    } else wind_climate(ls)
+    } else each("wind_climate()", wind_climate(ls))
     if (requireNamespace("mgcv", quietly = TRUE)) {
-      for (r in c("typical", "trend", "variability")) snow_drivers(ls, r, plot = maps)
+      for (r in c("typical", "trend", "variability")) each(sprintf("snow_drivers(response = \"%s\")", r), snow_drivers(ls, r, plot = maps))
     } else msg("snow_drivers() left out: the mgcv package is not installed")
     if (maps && summary_map) map_summary(ls)
     kinos_summary(ls)
     ls <- load_landscape(ls$dir)
+    if (length(failed)) {                         # not marked as done, so that the next run_kinos() repeats them
+      msg("%s: all else is finished, but %s failed (see the warnings); run_kinos() repeats the analyses", ls$site_name,
+          paste(failed, collapse = ", "))
+      ls$steps$summary <- NULL
+      save_landscape(ls)
+    }
   }
   if (!analyses && maps && summary_map) map_summary(ls)
   invisible(ls)

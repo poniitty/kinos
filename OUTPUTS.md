@@ -82,11 +82,11 @@ rest on the images only.
 ### Trends
 
 - Trends are **per decade**.
-- **Least-squares** trends (`_trend`) come with standard errors that allow for lag-1
-  autocorrelation (`_se`).
+- **Least-squares** trends (`_trend`) come with standard errors that allow for the lag-1
+  autocorrelation of the years (`_se`): one value for all pixels of a landscape, series and metric.
 - **Theil-Sen** slopes (`_sen`) are the median of all pairwise slopes between years, so single
   unusual years barely move them. They come with a 95 % rank interval (`_sen_lo`, `_sen_hi`) and the
-  Mann-Kendall z (`_mk_z`; |z| > 1.96 is significant at 5 %, no autocorrelation correction).
+  Mann-Kendall z (`_mk_z`; |z| > 1.96 is significant at 5 %), both with the same allowance.
 - Where the two trend types differ much, a few years drive the least-squares trend.
 
 ### When melt-out and onset trends are comparable
@@ -544,7 +544,9 @@ pixel's elevation. Their windows are set by the pixel's mean melt-out day `m`:
 | `melt_radiation` | mean shortwave radiation over the same 60 days | W m⁻² |
 
 Image years only (`recon`) by default. Years in which the snow survived are left out; pixels where
-it survived in over 20 % of the years are not analysed.
+it survived in over 20 % of the years are not analysed. A pixel needs 15 years with a melt-out, and
+the landscape 30 such pixels: with less, as in the short records of Sentinel-2, the analysis is left out
+with a message.
 
 **`results/climate_controls_pixels.csv`**, per pixel:
 

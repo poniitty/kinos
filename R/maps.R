@@ -177,9 +177,14 @@ sea_distance <- function(esalc, mc) {
   d
 }
 
+# the values of metric v as a matrix [years x pixels]; rows of `an` of other years or pixels are left aside (a metric can
+# lack some of the years, see assess_reliability())
 annual_matrix <- function(an, v, yrs, pix) {
   Y <- matrix(NA_real_, length(yrs), length(pix))
-  Y[cbind(match(an$hyear, yrs), match(an$pix, pix))] <- if (v %in% c("sdd", "onset")) pmin(an[[v]], 367) else an[[v]]
+  i <- cbind(match(an$hyear, yrs), match(an$pix, pix))
+  ok <- stats::complete.cases(i)
+  x <- an[[v]][ok]
+  Y[i[ok, , drop = FALSE]] <- if (v %in% c("sdd", "onset")) pmin(x, 367) else x
   Y
 }
 map_model <- function(X, y, n_rounds, threads) {
