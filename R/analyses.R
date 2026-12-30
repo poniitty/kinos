@@ -43,15 +43,26 @@ run_mean <- function(x, k = 7) {
 
 hy_dates <- function(y, hs, nd) hydro_start(y, hs) + seq_len(nd) - 1
 
-# cluster-robust (by group) weighted least squares on standardised predictors
-wls_std <- function(y, X, w, group) {
+# quintile of each value (1-5; fewer groups where values repeat, one where all are the same)
+quintile <- function(x) {
+  b <- unique(stats::quantile(x, seq(0, 1, 0.2), na.rm = TRUE))
+  if (length(b) < 2) rep(1L, length(x)) else cut(x, b, include.lowest = TRUE, labels = FALSE)
+}
+
+# cluster-robust (by group) weighted least squares on standardised predictors. Predictors that are constant, or
+# that the ones before them already hold (exactly collinear), are left out; NULL with fewer than min_n pixels
+wls_std <- function(y, X, w, group, min_n = 30) {
   ok <- is.finite(y) & stats::complete.cases(X) & is.finite(w) & w > 0
+  if (sum(ok) < min_n) return(NULL)
   y <- y[ok]; X <- X[ok, , drop = FALSE]; w <- w[ok]; group <- group[ok]
   keep <- apply(X, 2, function(v) stats::sd(v) > 0)
   X <- X[, keep, drop = FALSE]
   Z <- scale(X); ys <- (y - stats::weighted.mean(y, w))
-  D <- cbind(1, Z)
   W <- w / mean(w)
+  q <- qr(cbind(1, Z) * sqrt(W))
+  Z <- Z[, setdiff(sort(q$pivot[seq_len(q$rank)]), 1) - 1, drop = FALSE]
+  if (!ncol(Z)) return(NULL)
+  D <- cbind(1, Z)
   XtWX <- crossprod(D, D * W)
   b <- solve(XtWX, crossprod(D, W * ys))
   e <- as.vector(ys - D %*% b)
@@ -319,7 +330,8 @@ lmg <- function(y, X) {
 #' @param series `"recon"`, `"combined"`, `"model"` or `"images"`.
 #' @param period Optional `c(first, last)` hydrological years.
 #' @param melt_days Length of the melt window (days before the mean melt-out).
-#' @param min_years Fewest snow-free years a pixel needs (four predictors are estimated).
+#' @param min_years Fewest snow-free years a pixel needs (four predictors are estimated). With fewer than 30
+#'   such pixels, as in short records (Sentinel-2), the analysis is left out with a message.
 #' @return A list (`pixels`, `relations`, `bins`, `summary`), invisibly; CSV in `results/`
 #'   (`climate_controls_pixels.csv`, `climate_controls_relations.csv`, `climate_controls_bins.csv`,
 #'   `climate_controls_summary.csv`).
@@ -331,8 +343,11 @@ climate_controls <- function(ls, series = c("recon", "combined", "model", "image
   hs <- kit$hydro_start_month
   px <- read_pixels(ls); w <- design_weights(px)
   an <- if (series == "images") image_melt(ls) else read_annual(ls, series)
+  tables <- c("pixels", "relations", "bins", "summary")
+  files <- setNames(file.path(analysis_dir(ls), paste0("climate_controls_", tables, if (series == "images") "_images", ".csv")), tables)
   if (!any(is.finite(an$sdd))) {
     msg("%s: climate controls of melt-out left out: no melt-out here (results/diagnostics/reliability.csv)", ls$site_name)
+    unlink(files)
     return(invisible(NULL))
   }
   if (!is.null(period)) an <- an[an$hyear >= period[1] & an$hyear <= period[2], ]
@@ -380,11 +395,13 @@ climate_controls <- function(ls, series = c("recon", "combined", "model", "image
                            sdd_trend = tr[["trend"]])
   }
   out <- do.call(rbind, res)
-  if (is.null(out) && series == "images") {
-    msg("%s: climate controls from the images alone left out: no pixel with %d years whose images bracket the melt", ls$site_name, min_years)
+  if (is.null(out) || nrow(out) < 30) {                       # a few pixels do not stand for a landscape
+    msg("%s: climate controls of melt-out (%s) left out: %d pixels with %d %s (at least 30 needed)", ls$site_name, series,
+        if (is.null(out)) 0L else nrow(out), min_years,
+        if (series == "images") "years whose images bracket the melt" else "years with a melt-out")
+    unlink(files)                                            # of an earlier run
     return(invisible(NULL))
   }
-  if (is.null(out)) stop("No pixel with enough snow-free years for the analysis")
   r2 <- pmax(out$r2, 1e-9)
   out$winter_share <- (out$share_acc_snowfall + out$share_acc_temperature) / r2
   out$spring_share <- (out$share_melt_warmth + out$share_melt_radiation) / r2
@@ -399,11 +416,13 @@ climate_controls <- function(ls, series = c("recon", "combined", "model", "image
   # relations across pixels
   P <- cbind(pixel_predictors(px)[ii, ], mean_scd = out$mean_scd)
   resp <- c("winter_share", "temperature_share", "explained_trend", "sdd_trend", paste0("contrib_", vars))
-  rel <- do.call(rbind, lapply(resp, function(v) cbind(response = v, wls_std(out[[v]], as.matrix(P), out$weight, out$cluster))))
+  rel <- do.call(rbind, lapply(resp, function(v) {
+    r <- wls_std(out[[v]], as.matrix(P), out$weight, out$cluster)
+    if (!is.null(r)) cbind(response = v, r)
+  }))
   # quintile summaries
-  q <- function(x) cut(x, unique(stats::quantile(x, seq(0, 1, 0.2), na.rm = TRUE)), include.lowest = TRUE, labels = FALSE)
   bins <- do.call(rbind, lapply(c("mean_scd", "elevation"), function(by) {
-    g <- q(out[[by]])
+    g <- quintile(out[[by]])
     do.call(rbind, lapply(sort(unique(g)), function(k) {
       j <- which(g == k); ww <- out$weight[j]; wm <- function(v) stats::weighted.mean(out[[v]][j], ww, na.rm = TRUE)
       data.frame(by = by, quintile = k, from = min(out[[by]][j]), to = max(out[[by]][j]), n_pixels = length(j),
@@ -424,10 +443,8 @@ climate_controls <- function(ls, series = c("recon", "combined", "model", "image
                      t(sapply(vars, function(v) wm(paste0("contrib_", v)))) |> as.data.frame() |> stats::setNames(paste0("contrib_", vars)),
                      t(apply(drv_trend, 2, function(v) stats::weighted.mean(v, w, na.rm = TRUE))) |> as.data.frame() |>
                        stats::setNames(paste0("trend_", vars)))
-  d <- analysis_dir(ls)
-  tag <- if (series == "images") "_images" else ""
   for (x in list(list(out, "pixels"), list(rel, "relations"), list(bins, "bins"), list(summ, "summary")))
-    utils::write.csv(x[[1]], file.path(d, paste0("climate_controls_", x[[2]], tag, ".csv")), row.names = FALSE)
+    if (is.null(x[[1]])) unlink(files[[x[[2]]]]) else utils::write.csv(x[[1]], files[[x[[2]]]], row.names = FALSE)
   msg("%s: climate controls of melt-out (%s %d-%d, %d pixels): R2 %.2f (adjusted %.2f); winter share %.2f, temperature share %.2f; trend %+.1f d/decade, explained %+.1f",
       ls$site_name, series, min(yrs), max(yrs), nrow(out), summ$r2, summ$r2_adj, summ$winter_share, summ$temperature_share,
       summ$sdd_trend, summ$explained_trend)
@@ -611,7 +628,11 @@ thermal_exposure <- function(ls, series = c("recon", "model"), period = NULL) {
     Gm <- Gm + yd$G; Rm <- Rm + yd$R; Fm <- Fm + yd$F
   }
   yrs <- yrs[ok]; nY <- length(yrs)
-  if (nY < 8) stop("Too few years with weather and snow for trends")
+  if (nY < 8) {
+    msg("%s: thermal exposure (%s) left out: %d years with weather and snow (at least 8 needed)", ls$site_name, series, nY)
+    unlink(file.path(analysis_dir(ls), paste0("exposure_", c("annual", "pixels", "bins", "summary"), "_", series, c(".csv.gz", ".csv", ".csv", ".csv"))))
+    return(invisible(NULL))
+  }
   gdd_free <- gdd_free[, ok, drop = FALSE]; gdd_all <- gdd_all[, ok, drop = FALSE]
   sw_free <- sw_free[, ok, drop = FALSE]; free_days <- free_days[, ok, drop = FALSE]
   Gm <- Gm / nY; Rm <- Rm / nY; Fm <- Fm / nY
@@ -638,12 +659,11 @@ thermal_exposure <- function(ls, series = c("recon", "model"), period = NULL) {
   pix$gdd_free_interaction <- pix$trend_gdd_free - pix$gdd_free_climate - pix$gdd_free_snow
   pix$sw_free_interaction <- pix$trend_sw_free - pix$sw_free_climate - pix$sw_free_snow
   pix$mean_scd <- 365 - pix$mean_free_days
-  q <- function(x) cut(x, unique(stats::quantile(x, seq(0, 1, 0.2), na.rm = TRUE)), include.lowest = TRUE, labels = FALSE)
   cols <- c("mean_free_days", "mean_gdd_free", "trend_free_days", "trend_gdd_all", "trend_gdd_free", "gdd_free_climate",
             "gdd_free_snow", "gdd_free_interaction", "mean_sw_free", "trend_sw_free", "sw_free_climate", "sw_free_snow",
             "sw_free_interaction")
   bins <- do.call(rbind, lapply(c("mean_scd", "elevation"), function(by) {
-    g <- q(pix[[by]])
+    g <- quintile(pix[[by]])
     do.call(rbind, lapply(sort(unique(g)), function(k) {
       j <- which(g == k)
       cbind(data.frame(by = by, quintile = k, from = min(pix[[by]][j]), to = max(pix[[by]][j]), n_pixels = length(j)),

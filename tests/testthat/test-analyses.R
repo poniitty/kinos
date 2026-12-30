@@ -170,6 +170,28 @@ test_that("the analyses and the summary run on a synthetic landscape", {
   suppressMessages({ assess_reliability(ls); snow_trends(ls); landscape_snow(ls); climate_controls(ls, "combined") })
   expect_true(file.exists(file.path(ls$dir, "results", "climate_controls_pixels.csv")))
   expect_false(dir.exists(file.path(ls$dir, "analyses")))
+  # run_kinos(): an analysis without enough data (15 years with a melt-out here: twelve image years) is left out with
+  # a message, one that fails (here on purpose) is named and repeated later, and the others and the summary are made
+  for (st in c("geolocation", "maps")) ls <- kinos:::mark_done(ls, st)
+  unlink(file.path(ls$dir, "results", c("exposure_summary_model.csv", "continuity_summary_recon.csv")))
+  local({
+    testthat::local_mocked_bindings(thermal_exposure = function(ls, series = "recon", ...) if (series == "recon") stop("on purpose"),
+                                    .package = "kinos")
+    out <- NULL
+    w <- testthat::capture_warnings(out <- utils::capture.output(l3 <- run_kinos(ls, redo = "summary", maps = FALSE), type = "message"))
+    expect_true(any(grepl("thermal_exposure\\(\\) failed: on purpose", w)))
+    expect_false(any(grepl("climate_controls|snow_continuity|snow_drivers|wind_climate", w)))
+    expect_true(any(grepl("climate controls of melt-out \\(recon\\) left out: 0 pixels with 15 years", out)))
+    expect_null(l3$steps$summary)
+  })
+  expect_false(file.exists(file.path(ls$dir, "results", "climate_controls_summary.csv")))
+  expect_true(file.exists(file.path(ls$dir, "results", "continuity_summary_recon.csv")))
+  suppressMessages(run_kinos(ls, maps = FALSE))                              # the analyses again, nothing before them
+  expect_true(file.exists(file.path(ls$dir, "results", "exposure_summary_model.csv")))
+  ls <- kinos:::load_landscape(ls$dir)
+  expect_false(is.null(ls$steps$summary))
+  expect_null(suppressMessages(thermal_exposure(ls, "recon", period = c(2000, 2004))))   # too few years: left out, no error
+  suppressMessages({ climate_controls(ls, "combined"); thermal_exposure(ls, "recon"); kinos_summary(ls) })
   r <- downscale_weather(ls, as.Date(c("2000-06-01", "2000-06-02")))
   expect_equal(terra::nlyr(r), 4)
   z <- terra::values(terra::rast(ls$snow_vars)$elevation, mat = FALSE)
@@ -189,4 +211,17 @@ test_that("the analyses and the summary run on a synthetic landscape", {
   all_kn <- collect_summaries(ls$dir)
   expect_equal(nrow(attr(all_kn, "wide")), 1)
 
+})
+
+test_that("the regression across pixels copes with few pixels and with predictors that say the same", {
+  set.seed(1)
+  n <- 60; z <- stats::rnorm(n); a <- stats::rnorm(n)
+  X <- cbind(elevation = z, slope = a, height = 3 * z + 2, level = 1)
+  r <- kinos:::wls_std(2 * z - a + stats::rnorm(n, 0, 0.1), X, rep(1, n), rep(1:20, 3))
+  expect_equal(r$predictor, c("elevation", "slope"))                          # one of the collinear pair, not the constant
+  expect_equal(r$coef_per_sd, c(2 * stats::sd(z), -stats::sd(a)), tolerance = 0.05)
+  expect_null(kinos:::wls_std(z[1:20], X[1:20, ], rep(1, 20), rep(1:10, 2)))
+  expect_null(kinos:::wls_std(z, X[, "level", drop = FALSE], rep(1, n), rep(1:20, 3)))
+  expect_equal(kinos:::quintile(rep(5, 8)), rep(1L, 8))
+  expect_equal(kinos:::quintile(1:10), rep(1:5, each = 2))
 })

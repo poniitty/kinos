@@ -1,5 +1,23 @@
 # kinos (development version)
 
+## A run of all three packages as a test (0.0.0.9008)
+
+ruska has a new test that runs snowman, kinos and ruska one after the other on a small synthetic area with known snow. It showed
+that `run_kinos()` broke off where data are scarce:
+
+* `map_snow()` stopped with "NAs are not allowed in subscripted assignments" when a metric had no values in some of the
+  years but values in others, as the onset can have in the years with few images since the reliability rules
+  (0.0.0.9002). The years with values are mapped now.
+* **`run_kinos()` stopped at `climate_controls()` in landscapes with fewer than 15 image years**, so at every Sentinel-2 landscape, after
+  the maps but before the summary. `climate_controls()` and `thermal_exposure()` are now left out with a message when there are too
+  few years, or fewer than 30 pixels with enough of them. The regression across pixels copes with predictors that say
+  the same.
+* An analysis that fails for another reason does not hold up the others or the summary any more: `run_kinos()` names it in a
+  warning, and the next `run_kinos()` repeats the analyses.
+* `data-raw/make_test_dataset.R` keeps the "no data" value of the images. It had saved them with 65535 as "no data", which is the value of
+  saturated pixels in Landsat images: in test data of TM and ETM+ up to two thirds of the snow lost its blue band. The
+  classifications in the test data were not affected, nor was any real run.
+
 ## Follow-up of the review (0.0.0.9007)
 
 * `snow_trends()`: the standard errors of melt-out trends with censored years (snow that survived the summer) allow for
