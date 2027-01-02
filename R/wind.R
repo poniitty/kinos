@@ -36,6 +36,10 @@
 #' `max_ratio` (factor) with an interval that excludes 1, or the mean speed trend is significant (|z| >
 #' 2) and larger than 3 % per decade.
 #'
+#' **Calm landscapes.** Where the wind of the weather data (almost) never exceeds the threshold of drifting snow (e.g. ERA5-Land
+#' on high tropical mountains), there is no drift direction: with fewer than 10 days of drift in a period its direction and its
+#' rose, and the change of the direction and of the drift potential, are NA, and the wind shelter of [snow_drivers()] is not weighted by direction.
+#'
 #' **Wind rose** (`wind_rose.csv`): the share of the drift potential from each of 16 sectors, for the
 #' image years, the hindcast-only years and all years. The image-year rose weights the wind-shelter
 #' predictor of [snow_drivers()] (the snow patterns analysed there are those of the image years).
@@ -86,11 +90,15 @@ wind_climate <- function(ls, max_temp = 0, image_years = NULL, n_boot = 1000, ma
   # image years
   iy <- image_years %||% image_year_range(ls)
   img <- ann$hyear >= iy[1] & ann$hyear <= iy[2]
+  # days on which the wind was strong enough to move snow: with fewer than 10 in a period there is no drift direction
+  blow <- d$drift & is.finite(mag) & mag > 0
+  drifts <- function(sel) sum(blow & sel) >= 10
   pre <- ann$hyear < iy[1]
   # wind rose: share of the drift potential by sector (16 x 22.5 degrees), by the direction the wind comes from
   sec <- (round(from_dir(du, dv) / 22.5) %% 16)
   rose_of <- function(sel) {
-    i <- which(d$drift & sel & mag > 0)
+    if (!drifts(sel)) return(rep(NA_real_, 16))
+    i <- which(blow & sel)
     s <- tapply(mag[i], factor(sec[i], levels = 0:15), sum); s[is.na(s)] <- 0
     if (sum(s) > 0) as.numeric(s / sum(s)) else rep(NA_real_, 16)
   }
@@ -111,10 +119,14 @@ wind_climate <- function(ls, max_temp = 0, image_years = NULL, n_boot = 1000, ma
       a <- per_stats(A[sample(nrow(A), replace = TRUE), ]); b <- per_stats(B[sample(nrow(B), replace = TRUE), ])
       c(dir = ang_diff(b["dir"], a["dir"]), speed = unname(b["speed"] - a["speed"]), dp = unname(b["dp"] / a["dp"]))
     }))
+    sa <- per_stats(A); sb <- per_stats(B)
+    none <- c(!drifts(d$hyear < iy[1]), !drifts(in_img))
+    if (none[1]) sa["dir"] <- NA; if (none[2]) sb["dir"] <- NA
+    if (any(none)) { est[c("dir", "dp")] <- NA; bt[, c("dir", "dp")] <- NA }
     ci <- apply(bt, 2, stats::quantile, c(0.025, 0.975), na.rm = TRUE)
     chg <- data.frame(quantity = c("drift_direction_turn_deg", "mean_speed_diff_ms", "drift_potential_ratio"),
-                      before_images = c(per_stats(A)["dir"], per_stats(A)["speed"], per_stats(A)["dp"]),
-                      image_years = c(per_stats(B)["dir"], per_stats(B)["speed"], per_stats(B)["dp"]),
+                      before_images = unname(sa),
+                      image_years = unname(sb),
                       change = unname(est), lo = ci[1, ], hi = ci[2, ],
                       years_before = sprintf("%d-%d", min(A$hyear), max(A$hyear)),
                       years_images = sprintf("%d-%d", min(B$hyear), max(B$hyear)), row.names = NULL)
@@ -129,13 +141,13 @@ wind_climate <- function(ls, max_temp = 0, image_years = NULL, n_boot = 1000, ma
   sp <- tr[tr$quantity == "mean_speed", ]
   why <- character(0)
   if (!is.null(chg)) {
-    a <- chg[1, ]; if (abs(a$change) > max_turn && (a$lo > 0 || a$hi < 0)) why <- c(why, sprintf("drift direction turned %+.0f deg", a$change))
-    b <- chg[3, ]; if ((b$change > max_ratio || b$change < 1 / max_ratio) && (b$lo > 1 || b$hi < 1))
+    a <- chg[1, ]; if (isTRUE(abs(a$change) > max_turn && (a$lo > 0 || a$hi < 0))) why <- c(why, sprintf("drift direction turned %+.0f deg", a$change))
+    b <- chg[3, ]; if (isTRUE((b$change > max_ratio || b$change < 1 / max_ratio) && (b$lo > 1 || b$hi < 1)))
       why <- c(why, sprintf("drift potential x %.2f", b$change))
   }
   if (isTRUE(abs(sp$z) > 2 && abs(sp$relative_trend) > 0.03)) why <- c(why, sprintf("mean speed %+.1f %% per decade", 100 * sp$relative_trend))
   summ <- data.frame(changed = length(why) > 0, reason = paste(why, collapse = "; "),
-                     prevailing_drift_from = from_dir(sum(ann$drift_u[img]), sum(ann$drift_v[img])),
+                     prevailing_drift_from = if (drifts(in_img)) from_dir(sum(ann$drift_u[img]), sum(ann$drift_v[img])) else NA_real_,
                      steadiness = mean(ann$steadiness[img], na.rm = TRUE), hourly_wind = hourly,
                      image_years = sprintf("%d-%d", iy[1], iy[2]), max_temp = max_temp)
   dd <- rpath(ls, "wind", "x"); dd <- dirname(dd)
@@ -144,9 +156,12 @@ wind_climate <- function(ls, max_temp = 0, image_years = NULL, n_boot = 1000, ma
   utils::write.csv(tr, file.path(dd, "wind_trends.csv"), row.names = FALSE)
   if (!is.null(chg)) utils::write.csv(chg, file.path(dd, "wind_change.csv"), row.names = FALSE)
   utils::write.csv(summ, file.path(dd, "wind_summary.csv"), row.names = FALSE)
-  msg("%s: snow-season wind %d-%d: drift from %.0f deg (steadiness %.2f, image years)%s; %s", ls$site_name,
+  if (!drifts(in_img)) msg("%s: snow-season wind %d-%d: hardly ever strong enough to move snow (%d days in the image years); no drift direction; %s",
+                           ls$site_name, min(yrs), max(yrs), sum(blow & in_img),
+                           if (summ$changed) paste("CHANGED:", summ$reason) else "no clear change")
+  else msg("%s: snow-season wind %d-%d: drift from %.0f deg (steadiness %.2f, image years)%s; %s", ls$site_name,
       min(yrs), max(yrs), summ$prevailing_drift_from, summ$steadiness,
-      if (is.null(chg)) "" else sprintf(", turn since the years before the images %+.0f deg (%.0f..%.0f), drift potential x %.2f",
+      if (is.null(chg) || is.na(chg$change[1])) "" else sprintf(", turn since the years before the images %+.0f deg (%.0f..%.0f), drift potential x %.2f",
                                         chg$change[1], chg$lo[1], chg$hi[1], chg$change[3]),
       if (summ$changed) paste("CHANGED:", summ$reason, "- treat the hindcast years with care") else "no clear change")
   invisible(list(annual = ann, rose = rose, change = chg, trends = tr, summary = summ))
@@ -167,8 +182,8 @@ read_wind_rose <- function(ls, period = c("image_years", "before_images", "all_y
   data.frame(from_deg = r$from_deg, share = r[[period]])
 }
 
-# direction (degrees from north, clockwise) the wind comes from, for a vector (u, v) towards east / north
-from_dir <- function(u, v) (atan2(-u, -v) * 180 / pi) %% 360
+# direction (degrees from north, clockwise) the wind comes from, for a vector (u, v) towards east / north; NA without wind
+from_dir <- function(u, v) ifelse(u == 0 & v == 0, NA_real_, (atan2(-u, -v) * 180 / pi) %% 360)
 # b - a in degrees, in (-180, 180]
 ang_diff <- function(b, a) unname(((b - a + 180) %% 360) - 180)
 
