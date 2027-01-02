@@ -123,6 +123,17 @@ test_that("the analyses and the summary run on a synthetic landscape", {
   expect_equal(wc$change$change[1], -45, tolerance = 8)                     # turned from west
   expect_true(wc$summary$changed)
   expect_equal(sum(wc$rose$image_years), 1, tolerance = 1e-8)
+  # a calm landscape: no wind that could move snow, in all years or in those before the images
+  calm <- function(years) { w <- read_weather(ls); k <- as.integer(format(as.Date(w$daily$date), "%Y")) %in% years
+    w$daily$DU[k] <- 0; w$daily$DV[k] <- 0
+    testthat::with_mocked_bindings(suppressMessages(wind_climate(ls)), read_weather = function(...) w, .package = "kinos") }
+  w0 <- calm(1900:2100)
+  expect_true(is.na(w0$summary$prevailing_drift_from)); expect_true(all(is.na(w0$rose$image_years)))
+  expect_true(all(is.na(w0$change$change[c(1, 3)]))); expect_true(is.finite(w0$change$change[2]))
+  expect_false(any(suppressMessages(terrain_predictors(ls))$shelter_weighted))
+  w1 <- calm(1900:1994)          # (the first image year, 1995, begins in the autumn of 1994)
+  expect_true(is.na(w1$change$change[3])); expect_equal(w1$summary$prevailing_drift_from, 225, tolerance = 5)
+  wc <- suppressMessages(wind_climate(ls))
   tp <- suppressMessages(terrain_predictors(ls))
   expect_true(all(tp$shelter_weighted))
   expect_true(all(tp$sky_view > 0 & tp$sky_view <= 1))

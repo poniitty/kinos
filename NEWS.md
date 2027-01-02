@@ -1,5 +1,11 @@
 # kinos (development version)
 
+## Calm landscapes (0.0.0.9009)
+
+* `wind_climate()` stopped with "missing value where TRUE/FALSE needed" where the wind of the weather data is never strong enough to
+  move snow (found at Kilimanjaro). With fewer than 10 days of drift in the image years or in the years before, the drift direction and the change
+  of direction and drift potential are NA now, the wind rose is empty, and the wind shelter of `snow_drivers()` is not weighted by direction.
+
 ## A run of all three packages as a test (0.0.0.9008)
 
 ruska has a new test that runs snowman, kinos and ruska one after the other on a small synthetic area with known snow. It showed

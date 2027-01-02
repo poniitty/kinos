@@ -63,6 +63,10 @@ than \code{max_turn} degrees with an interval that excludes 0, or the drift pote
 \code{max_ratio} (factor) with an interval that excludes 1, or the mean speed trend is significant (|z| >
 2) and larger than 3 \% per decade.
 
+\strong{Calm landscapes.} Where the wind of the weather data (almost) never exceeds the threshold of drifting snow (e.g. ERA5-Land
+on high tropical mountains), there is no drift direction: with fewer than 10 days of drift in a period its direction and its
+rose, and the change of the direction and of the drift potential, are NA, and the wind shelter of \code{\link[=snow_drivers]{snow_drivers()}} is not weighted by direction.
+
 \strong{Wind rose} (\code{wind_rose.csv}): the share of the drift potential from each of 16 sectors, for the
 image years, the hindcast-only years and all years. The image-year rose weights the wind-shelter
 predictor of \code{\link[=snow_drivers]{snow_drivers()}} (the snow patterns analysed there are those of the image years).
